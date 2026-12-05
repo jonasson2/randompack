@@ -143,6 +143,10 @@ holds). For the remaining distributions, samples agree to within about 2 ulp. If
 the `bitexact` parameter is set to `true` the agreement is bit-identical for all
 distributions.
 
+For multivariate normal draws, bit-exact mode uses deterministic covariance
+factorization and sampling with both full-rank and singular covariances. Compare
+runs with the same inputs, output layout, and number of vectors per call.
+
 ## Verification
 
 Correctness of the underlying random number generators is a central design goal

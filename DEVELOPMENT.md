@@ -185,6 +185,14 @@ under the checkout-local `install/` prefix.
     build/benchmark/TimeDistributions -h       # display short help
     .                                           # the other benchmark programs also accept -h
 
+    build/benchmark/TimeMvn -d 64 -n 1024      # full-rank covariance
+    build/benchmark/TimeMvn -d 64 -r 32 -n 1024 -l N  # rank-deficient covariance
+
+`TimeMvn` reports median microseconds per call for factorization alone, drawing
+with a reused factor, and factorization plus drawing. It runs each workload
+with the default and bit-exact settings. Use the same release build, engine,
+layout and BLAS thread settings for comparisons.
+
 ## EXTRA TESTING
     scripts/run-test-variants.sh  # Run built-in BLAS, no128, and nosimd variants
     scripts/test-all.sh           # Run tests for all language interfaces

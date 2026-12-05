@@ -47,6 +47,7 @@ Options (defaults in brackets):
 Distributions:
   u01, unif, norm, normal, exp, lognormal, gamma, beta, chi2, t, f,
   gumbel, pareto, weibull, skew_normal
+  mvn-n, mvn-t (double only; -n counts vectors)
 EOF
 }
 
@@ -85,7 +86,16 @@ if [ "$print_host" = 1 ]; then
   printf "%-10s %s\n" "host:" "local"
   printf "%-10s %s\n" "build:" "$builddir"
 fi
-"$@"
+case "$dist" in
+  [Mm][Vv][Nn]-[NnTt]) check_mvn=true ;;
+  *) check_mvn=false ;;
+esac
+if [ "$check_mvn" = true ]; then
+  baseline=$("$@")
+  printf '%s\n' "$baseline"
+else
+  "$@"
+fi
 
 if [ -n "$remote_host" ] || [ "$cmp_build" != "$builddir" ]; then
   if [ -n "$remote_host" ]; then
@@ -118,7 +128,21 @@ if [ -n "$remote_host" ] || [ "$cmp_build" != "$builddir" ]; then
       printf "%-10s %s\n" "build:" "$cmp_build"
     fi
   fi
-  if [ -n "$remote_host" ]; then
+  if [ "$check_mvn" = true ]; then
+    if [ -n "$remote_host" ]; then
+      comparison=$(ssh "$remote_host" "zsh -lc $(quote_sh "$remote_cmd")")
+    else
+      comparison=$("$@")
+    fi
+    printf '%s\n' "$comparison"
+    baseline_digest=$(printf '%s\n' "$baseline" | awk '/^digest:/ {print $2}')
+    comparison_digest=$(printf '%s\n' "$comparison" | awk '/^digest:/ {print $2}')
+    if [ -z "$baseline_digest" ] || [ "$baseline_digest" != "$comparison_digest" ]; then
+      printf 'TestBitexact: MVN digests differ (%s vs %s)\n' \
+        "$baseline_digest" "$comparison_digest" >&2
+      exit 1
+    fi
+  elif [ -n "$remote_host" ]; then
     ssh "$remote_host" "zsh -lc $(quote_sh "$remote_cmd")"
   else
     "$@"

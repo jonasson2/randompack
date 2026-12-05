@@ -5,17 +5,6 @@ void vvexp(double *y, const double *x, const int *n);
 void vvlog(double *y, const double *x, const int *n);
 #endif
 
-static int LastNonzeroColumn(int m, int n, double A[]) {
-  // If they are all zero, return 0.
-  int k = n-1;
-  while (k >= 0) {
-    int imx = iamax(m, A+k*m, 1);
-    if (A[imx + k*m] > 0) return k + 1;
-    k--;
-  }
-  return k + 2;
-}
-
 //#include "zmgd.inc"   // static zmgd() lives here
 #include "norm_exp.inc"
 #include "rand_dble.inc"
@@ -406,6 +395,35 @@ ALWAYS_INLINE void gen_skew_normal(double *x, size_t len, double mu,
   }
 }
 
+static bool mvn_is_lower(int d, double L[]) {
+  for (int j = 1; j < d; j++) {
+    for (int i = 0; i < j; i++) {
+      if (L[i + (size_t)j*d] != 0) return false;
+    }
+  }
+  return true;
+}
+
+static int mvn_factor_width(int d, double L[], bool *lower) {
+  int j = 0;
+  while (j < d && L[j + (size_t)j*d] != 0) j++;
+  if (j == d) {
+    // An ordinary full-rank lower factor need only store its lower triangle.
+    *lower = true;
+    return d;
+  }
+  // A pivoted factor may have entries above the diagonal and trailing zero columns.
+  for (int k = d - 1; k >= 0; k--) {
+    for (int i = 0; i < d; i++) {
+      if (L[i + (size_t)k*d] != 0) {
+        *lower = k == d - 1 && mvn_is_lower(d, L);
+        return k + 1;
+      }
+    }
+  }
+  return 0;
+}
+
 // NOTE 1: There are situations when Sig is indefinite but close to being positive
 //         definite, for example due to rounding errors. To remedy this a pivoted
 //         Cholesky factorization of Sig is employed, which may return an L matrix
@@ -423,79 +441,78 @@ ALWAYS_INLINE void gen_skew_normal(double *x, size_t len, double mu,
 //         ok = 0.
 static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
                      double X[], int ldX, double L[], randompack_rng *rng) {
-  int info, rank;
+  int width = d;
   bool Lalloc = false;
-  bool TRAN = (transp == 'T');
-  double *work = 0, *A = 0, *Wrk = 0;
+  bool trans = transp == 'T', lower = true;
+  size_t matrix_size = (size_t)d*d;
+  double *work = 0, *A = 0, *Z = 0;
   int *piv = 0;
+  if (len == 0 && (!Sig || !L)) return true;
   if (Sig) { // Sig needs to be factorized
-    if (!L && X == 0) return true;
     if (!L) {
-      if (!ALLOC(L, d*d)) goto fail;
+      if (!ALLOC(L, matrix_size)) goto fail;
       Lalloc = true;
     }
-    else {
-      laset("Upper", d, d, 0.0, 0.0, L, d);
-    }
-    if (!ALLOC(work, 2*d)) goto fail;
-    if (!ALLOC(piv, d))    goto fail;
-    lacpy("Lower", d, d, Sig, d, L, d);
-    potrf("Low", d, L, d, &info);
-    if (info > 0) {
-      lacpy("Lower", d, d, Sig, d, L, d);
-      pstrf("Low", d, L, d, piv, &rank, 1e-14, work, &info); // PSD Chol fact.
-      if (!ALLOC(A, rank*d)) goto fail;
-      copy(rank*d, L, 1, A, 1);
+    else laset("Upper", d, d, 0, 0, L, d);
+    lacpy("L", d, d, Sig, d, L, d);
+    if (mvn_potrf(d, L, rng->bitexact)) {
+      if (!ALLOC(piv, d) || !ALLOC(work, 2*(size_t)d)) goto fail;
+      lacpy("L", d, d, Sig, d, L, d);
+      width = mvn_pstrf(d, L, piv, 1e-14, work, rng->bitexact);
+      if (width > 0) {
+        if (!ALLOC(A, (size_t)width*d)) goto fail;
+        lacpy("L", d, width, L, d, A, d);
+      }
       laset("All", d, d, 0, 0, L, d);
-      // Undo pivoting: original row piv[j] gets row j.
-      for (int j = 0; j < d; j++)
-        copy(rank, A + j, d, L + piv[j], d);
-      laset("All", d, d-rank, 0, 0, L + d*rank, d);
+      // Undo pivoting: original row piv[i] gets row i.
+      for (int j = 0; j < width; j++) {
+        double *a = A + (size_t)j*d, *l = L + (size_t)j*d;
+        for (int i = j; i < d; i++) l[piv[i]] = a[i];
+      }
+      lower = width == d && mvn_is_lower(d, L);
       FREE(A);
+      FREE(piv);
+      FREE(work);
     }
-    FREE(piv);
-    FREE(work);
   }
-  rank = LastNonzeroColumn(d, d, L);
-  if (len == 0) {
-    if (Lalloc) FREE(L);
-    return true;
+  else width = mvn_factor_width(d, L, &lower);
+  if (len == 0) return true;
+  if (width == 0) {
+    for (int j = 0; j < d; j++) {
+      double value = mu ? mu[j] : 0;
+      double *x = trans ? X + j : X + (size_t)j*ldX;
+      int stride = trans ? ldX : 1;
+      for (size_t i = 0; i < len; i++) x[i*stride] = value;
+    }
   }
-  int nlen = (int)len;
-  if (rank == d) {
-    if (TRAN) {
+  else if (lower) {
+    if (trans) {
       for (size_t i = 0; i < len; i++)
         rand_norm(X + i*ldX, d, rng);
-      trmm("Left", "Lower", "NoT", "NotUdia", d, nlen, 1.0, L, d, X, ldX);
     }
     else {
       for (int i = 0; i < d; i++)
-        rand_norm(X + i*ldX, len, rng);
-      trmm("Right", "Lower", "T", "NotUdia", nlen, d, 1.0, L, d, X, ldX);
+        rand_norm(X + (size_t)i*ldX, len, rng);
     }
+    mvn_trmm(trans, d, len, L, X, ldX, rng->bitexact);
   }
-  else { // Singular Sig, use workspace for the N(0,1) randoms
-    if (!ALLOC(Wrk, len*rank)) goto fail;
-    rand_norm(Wrk, len*rank, rng);
-    if (TRAN)
-      gemm("NoT", "NoT", d, nlen, rank, 1.0, L, d, Wrk, rank, 0.0, X, ldX);
-    else
-      gemm("NoT", "T", nlen, d, rank, 1.0, Wrk, nlen, L, d, 0.0, X, ldX);
-    FREE(Wrk);
+  else { // Pivoted factor, use workspace for the N(0,1) randoms.
+    if (len > SIZE_MAX/width || !ALLOC(Z, len*width)) goto fail;
+    rand_norm(Z, len*width, rng);
+    mvn_gemm(trans, d, len, width, L, Z, X, ldX, rng->bitexact);
+    FREE(Z);
   }
-  if (mu) {
-    size_t i;
-    if (TRAN) {
-      for (i=0; i<len; i++) axpy(d, 1.0, mu, 1, X + i*ldX, 1);
+  if (mu && width > 0) {
+    if (trans) {
+      for (size_t i = 0; i < len; i++) axpy(d, 1, mu, 1, X + i*ldX, 1);
     }
     else {
-      for (i=0; i<len; i++) axpy(d, 1.0, mu, 1, X + i, ldX);
+      for (size_t i = 0; i < len; i++) axpy(d, 1, mu, 1, X + i, ldX);
     }
   }
   if (Lalloc) FREE(L);
   return true;
  fail:
-  FREE(Wrk);
   FREE(A);
   FREE(piv);
   FREE(work);

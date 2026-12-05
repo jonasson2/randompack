@@ -2,6 +2,8 @@
 #define BLASGATEWAY_H
 // Gateway to Fortran Blas functions used by the VarmaLoglik / VarLoglik package
 #include "blasref.h"
+#include "randompack_config.h"
+#include <stdbool.h>
 #include <string.h>
 //#include "printX.h"
 
@@ -121,9 +123,49 @@ static inline void syrk(char *uplo, char *trans, int m, int n, double alpha, dou
   dsyrk_(uplo, trans, &m, &n, &alpha, a, &lda, &beta, c, &ldc, 1, 1);
 }
 
-static inline void trmm(char *side, char *uplo, char *transa, char *diag, int m, int n,
-          double alpha, double a[], int lda, double b[], int ldb) {
-  dtrmm_(side, uplo, transa, diag, &m, &n, &alpha, a, &lda, b, &ldb, 1, 1, 1, 1);
+#include "ref_dtrmm.inc"
+#include "ref_mvn.inc"
+
+static inline int mvn_potrf(int d, double L[], bool bitexact) {
+  if (bitexact) return rp_ref_dpotrf(d, L, d);
+  int info;
+  potrf("L", d, L, d, &info);
+  return info;
+}
+
+static inline int mvn_pstrf(int d, double L[], int piv[], double tol, double work[],
+  bool bitexact) {
+  if (bitexact) return rp_ref_dpstrf(d, L, d, piv, tol, work);
+  int rank, info;
+  pstrf("L", d, L, d, piv, &rank, tol, work, &info);
+  return rank;
+}
+
+static inline void mvn_gemm(bool trans, int d, size_t len, int width, double L[],
+  double Z[], double X[], int ldX, bool bitexact) {
+  if (bitexact) {
+    if (trans) rp_ref_dgemm(false, d, len, width, 1, L, d, Z, width, X, ldX, false);
+    else rp_ref_dgemm(true, len, d, width, 1, Z, len, L, d, X, ldX, false);
+  }
+  else {
+    int n = (int)len;
+    if (trans) gemm("N", "N", d, n, width, 1, L, d, Z, width, 0, X, ldX);
+    else gemm("N", "T", n, d, width, 1, Z, n, L, d, 0, X, ldX);
+  }
+}
+
+static inline void mvn_trmm(bool trans, int d, size_t len, double L[], double X[],
+  int ldX, bool bitexact) {
+  if (bitexact) {
+    rp_ref_dtrmm(trans, d, len, L, X, ldX);
+  }
+  else {
+    int m = trans ? d : (int)len;
+    int n = trans ? (int)len : d;
+    double alpha = 1;
+    dtrmm_(trans ? "L" : "R", "L", trans ? "N" : "T", "N",
+      &m, &n, &alpha, L, &d, X, &ldX, 1, 1, 1, 1);
+  }
 }
 
 static inline void trmv(char *uplo, char *transa, char *diag, int n, double a[], int lda, 

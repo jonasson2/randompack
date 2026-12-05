@@ -19,6 +19,13 @@ time_dist_c = executable(
   dependencies : [randompack_dep],
 )
 
+time_mvn = executable(
+  'TimeMvn',
+  ['TimeMvn.c', 'TimeUtil.c'] + common_util,
+  include_directories : [common_inc],
+  dependencies : [randompack_dep],
+)
+
 time_logexp_src = ['TimeLogExp.c'] + common_util
 time_logexp_c_args = []
 time_logexp_dependencies = [randompack_dep]

@@ -106,7 +106,7 @@ bool randompack_full_mantissa( // Use full mantissa (default false)
   bool enable           // in      true → 24/53-bit mantissa, false → 23/52-bit
 );
 
-bool randompack_bitexact( // Use bitexact log/exp (default false)
+bool randompack_bitexact( // Use bit-exact numerical routines, including MVN (default false)
   randompack_rng *rng,  // in/out  Random number generator
   bool enable           // in      true → bitexact, false → fast, vectorized
 );
@@ -316,6 +316,8 @@ bool randompack_skew_normal( // Generate skew-normal random numbers, false on er
 
 //================================= MULTIVARIATE NORMAL ==================================
 
+// Only the lower triangle of Sig is read. A factor returned in L can be reused for
+// the same covariance. Pivoted factors may be dense with trailing zero columns.
 bool randompack_mvn( // Generate multivariate normal randoms N(mu,Sig), false on error
   char *transp,         // in      "N" to get n×d X, "T" to get d×n X
   double mu[],          // in      d-vector: mean (0 → zero-mean)
@@ -324,7 +326,7 @@ bool randompack_mvn( // Generate multivariate normal randoms N(mu,Sig), false on
   size_t len,           // in      Number of replicates
   double X[],           // out     n×d or d×n matrix of generated vectors
   int ldx,              // in      Leading dimension of X
-  double L[],           // in/out  d×d lower Cholesky factor of Sig (or 0)
+  double L[],           // in/out  d×d Cholesky factor of Sig (or 0)
   randompack_rng *rng   // in/out  Random number generator
 );
 

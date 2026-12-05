@@ -27,6 +27,8 @@ typedef enum {
   DIST_PARETO,
   DIST_WEIBULL,
   DIST_SKEW_NORMAL,
+  DIST_MVN_N,
+  DIST_MVN_T,
 } dist_t;
 
 static void print_engines(void) {
@@ -89,6 +91,7 @@ static void print_help(void) {
   printf("  pareto       -p xm,alpha\n");
   printf("  weibull      -p shape,scale\n");
   printf("  skew_normal  -p mu,sigma,alpha\n");
+  printf("  mvn-n, mvn-t Fixed full-rank factor, double only; -n counts vectors\n");
 }
 
 static bool streq_ci(const char *a, const char *b) {
@@ -216,6 +219,10 @@ static bool parse_dist(const char *s, dist_t *dist, int *npar) {
     *dist = DIST_SKEW_NORMAL;
     *npar = 3;
   }
+  else if (streq_ci(s, "mvn-n") || streq_ci(s, "mvn-t")) {
+    *dist = streq_ci(s, "mvn-n") ? DIST_MVN_N : DIST_MVN_T;
+    *npar = 0;
+  }
   else {
     return false;
   }
@@ -226,6 +233,8 @@ static bool default_params(dist_t dist, double *p, char *text, size_t ntext) {
   switch (dist) {
     case DIST_U01:
     case DIST_NORM:
+    case DIST_MVN_N:
+    case DIST_MVN_T:
       if (ntext > 0) text[0] = '\0';
       return true;
     case DIST_UNIF:
@@ -278,6 +287,14 @@ static bool fill_double(double *x, size_t len, dist_t dist, double *p, randompac
     case DIST_PARETO: return randompack_pareto(x, len, p[0], p[1], rng);
     case DIST_WEIBULL: return randompack_weibull(x, len, p[0], p[1], rng);
     case DIST_SKEW_NORMAL: return randompack_skew_normal(x, len, p[0], p[1], p[2], rng);
+    case DIST_MVN_N:
+    case DIST_MVN_T: {
+      double L[] = {1, 0x1.ffffffcp-1, -0.5, 0, 1, 0.25, 0, 0, 2};
+      double mu[] = {0.5, -2, 1.25};
+      bool trans = dist == DIST_MVN_T;
+      return randompack_mvn(trans ? "T" : "N", mu, 0, 3, len, x,
+        trans ? 3 : (int)len, L, rng);
+    }
   }
   return false;
 }
@@ -301,6 +318,8 @@ static bool fill_float(float *x, size_t len, dist_t dist, double *p, randompack_
     case DIST_SKEW_NORMAL: return randompack_skew_normalf(
       x, len, (float)p[0], (float)p[1], (float)p[2], rng
     );
+    case DIST_MVN_N:
+    case DIST_MVN_T: return false;
   }
   return false;
 }
@@ -354,6 +373,11 @@ int main(int argc, char **argv) {
     fprintf(stderr, "TestBitexact: unknown distribution %s\n", dist_name);
     return 1;
   }
+  bool mvn = dist == DIST_MVN_N || dist == DIST_MVN_T;
+  if (mvn && use_float) {
+    fprintf(stderr, "TestBitexact: MVN requires double precision\n");
+    return 1;
+  }
   double p[3] = {0, 0, 0};
   char default_par_text[32];
   if (par_text[0] == 0) {
@@ -401,10 +425,12 @@ int main(int argc, char **argv) {
       return 1;
     }
     uint64_t xorsum = 0;
+    uint64_t digest = UINT64_C(14695981039346656037);
     double last = 0;
     uint64_t done = 0;
+    size_t capacity = mvn ? 65536/3 : 65536;
     while (done < ndraws) {
-      size_t take = (size_t)(ndraws - done < 65536 ? ndraws - done : 65536);
+      size_t take = (size_t)(ndraws - done < capacity ? ndraws - done : capacity);
       if (!fill_double(x, take, dist, p, rng)) {
         msg = randompack_last_error(rng);
         fprintf(stderr, "TestBitexact: %s\n", msg ? msg : "draw failed");
@@ -412,12 +438,24 @@ int main(int argc, char **argv) {
         randompack_free(rng);
         return 1;
       }
-      for (size_t i = 0; i < take; i++) {
-        uint64_t u;
-        memcpy(&u, x + i, sizeof(u));
-        xorsum ^= u;
+      if (mvn) {
+        for (size_t i = 0; i < take; i++) {
+          for (int j = 0; j < 3; j++) {
+            size_t index = dist == DIST_MVN_T ? 3*i + j : i + j*take;
+            uint64_t u;
+            memcpy(&u, x + index, sizeof(u));
+            digest = (digest ^ u)*UINT64_C(1099511628211);
+          }
+        }
       }
-      last = x[take - 1];
+      else {
+        for (size_t i = 0; i < take; i++) {
+          uint64_t u;
+          memcpy(&u, x + i, sizeof(u));
+          xorsum ^= u;
+        }
+      }
+      last = x[(mvn ? 3*take : take) - 1];
       done += take;
     }
     printf("%-10s %s\n", "engine:", engine);
@@ -426,7 +464,8 @@ int main(int argc, char **argv) {
     printf("%-10s %s\n", "precision:", prec_text);
     printf("%-10s %" PRIu64 "\n", "draws:", ndraws);
     printf("%-10s %d\n", "seed:", seed);
-    printf("%-10s 0x%016" PRIx64 "\n", "xor:", xorsum);
+    if (mvn) printf("%-10s 0x%016" PRIx64 "\n", "digest:", digest);
+    else printf("%-10s 0x%016" PRIx64 "\n", "xor:", xorsum);
     printf("%-10s %.17g\n", "last:", last);
     free(x);
   }
