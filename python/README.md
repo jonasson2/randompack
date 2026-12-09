@@ -1,36 +1,34 @@
 # randompack
 
-This package provides Python bindings to the C library Randompack, a random
-number generation toolkit that also includes interfaces for Julia, R, and
-Fortran. Randompack exposes a collection of modern RNG engines, including
-xoshiro256++/**, PCG64 DXSM, sfc64, ranlux++, Philox, and ChaCha20, together
-with a range of probability distributions, both integer and continuous. The
-library allows matching random draws across platforms and supported language
-interfaces. It provides unbounded and bounded integer draws, permutations,
-sampling without replacement, and 14 continuous distributions, ranging from
-basic ones (uniform, normal, exponential), through commonly used distributions
-(beta, gamma), to more specialized ones (such as skew-normal). Multivariate
-normal sampling is also supported.
+This package provides Python bindings to the C library Randompack, which also has
+interfaces for Julia, R, and Fortran. Its random number generators include
+`xoshiro256++`, `xoshiro256**`, PCG64 DXSM, sfc64, ranlux++, Philox, and ChaCha20.
+The library provides full-range and bounded integer draws, permutations, and
+sampling without replacement. Its 14 continuous distributions include uniform,
+normal, exponential, beta, gamma, skew-normal, and multivariate normal.
 
-Through SIMD instructions on modern CPUs, the inherently fast default engine
-xoshiro256++ delivers high throughput for bulk generation, typically providing
-3–6 times faster performance than NumPy for uniform, normal, and exponential
-draws.
+The default engine, xoshiro256++, uses SIMD instructions for bulk generation.
+In benchmarks of uniform, normal, and exponential draws, it typically runs
+3–6 times faster than NumPy.
 
-For Python API documentation, see https://randompack.readthedocs.io/. For more
-information, including implementation details and benchmarking results, see the
-main project readme file at https://github.com/jonasson2/randompack. The same
-page also links to DEVELOPMENT.md, which contains setup and development
-instructions, including details specific to the Python interface.
+The [Python API reference](https://randompack.readthedocs.io/) documents the package.
+For implementation details and benchmarks, see the
+[project README](https://github.com/jonasson2/randompack). Instructions for
+building and testing the Python interface are in the
+[developer guide](https://github.com/jonasson2/randompack/blob/main/DEVELOPMENT.md).
 
-## Cross platform consistency
+## Cross-platform consistency
 
-Given the same engine and seed, samples obtained on different platforms
-(programming language/computer/compiler/OS/architecture) agree. For uniform,
-normal, exponential, and integer distributions the agreement is bit-exact (x ==
-y holds). For the remaining distributions, samples agree to within ca. 2 ulp. If
-the `bitexact` parameter is set to `true` the agreement is bit-exact for all
-distributions.
+With `randompack.Rng(bitexact=True)`, draws from all supported distributions
+agree bit for bit across platforms. Use the same engine, seed, generator
+options, distribution parameters, and sequence of calls, including the number
+of draws per call.
+
+In the default mode, draws from U(0,1), N(0,1), Exp(1), and the integer
+distributions also agree bit for bit. Other univariate distributions typically
+agree to within a few units in the last place. Multivariate normal draws agree
+up to rounding error, even when the covariance matrix is singular or nearly
+singular.
 
 ## Usage
 
@@ -47,7 +45,7 @@ rng = randompack.Rng()          # default engine (x256++simd)
 rng = randompack.Rng("pcg64")   # specified engine; rng is randomized by default
 randompack.engines()            # list available engines
 rng.seed(123)                   # deterministic seed
-rng.seed(123, spawn_key=[1,2])  # independent substreams
+rng.seed(123, spawn_key=[1, 2]) # independent substreams
 rng.randomize()                 # seed from system entropy
 rng2 = rng.duplicate()          # identical independent copy
 ```
@@ -58,7 +56,7 @@ x = rng.unif(100)                   # 100 float64 draws from U(0,1)
 y = rng.unif(100, a=2, b=5)         # 100 draws from U(2,5)
 s = rng.unif()                      # scalar draw
 z = rng.normal(5)                   # 5 standard normal draws
-t = rng.normal(5, mu=2, sigma=3)    # 5 draws from N(2,3)
+t = rng.normal(5, mu=2, sigma=3)    # 5 normal draws, mean 2, standard deviation 3
 u = rng.beta(50, a=2, b=5)          # 50 draws from the Beta(2,5) distribution
 v = rng.normal(5, dtype=np.float32) # single precision
 rng.unif(out=x)                     # use shape and data type of x
@@ -66,19 +64,26 @@ rng.unif(out=x)                     # use shape and data type of x
 
 ### Discrete distributions
 ```python
-x = rng.int(100, 1, 6)              # integers in [1,6] (inclusive)
+x = rng.int(1, 6, size=100)         # integers in [1,6] (inclusive)
 p = rng.perm(10)                    # permutation of 0...9
 s = rng.sample(20, 5)               # 5-element sample from 0...19 (without replacement)
 b = rng.raw(1000)                   # bytes object with 1000 elements
 ```
 
 ### Multivariate normal
+
+For `n` draws in `d` dimensions, the result has shape `(n, d)`. Each row
+is one draw, with its coordinates contiguous in memory.
+R, Python, Julia, and the default Fortran layout use the same draw order.
+
 ```python
+rng = randompack.Rng("x256++simd", bitexact=True)
+rng.seed(123)
 Sigma = np.array([[1.0, 0.2], [0.2, 2.0]])
 X = rng.mvn(100, Sigma)                          # zero mean
 Y = rng.mvn(50, Sigma, mu=np.array([1.0, 2.0]))  # specified mean
 Z = np.zeros((100, 2))                           # 2 columns
-rng.mvn(Sigma, out=Z)                            # Sigma must be 2×2
+rng.mvn(Sigma=Sigma, out=Z)                      # fill the existing array
 ```
 
 ### State control and serialization
@@ -109,7 +114,7 @@ rngx.set_state(state=[1,2,3,4])    # general state setter
 state = rngx.serialize()           # copy engine state of rngx
 rngy.deserialize(state)            # and put in rngy (engines must match)
 
-rng = randompack.Rng(bitexact=True)      # make agreement across platforms exact
+rng = randompack.Rng(bitexact=True)            # use bit-exact mode
 rng = randompack.Rng("philox", bitexact=True)  # bitexact with specified engine
 rng = randompack.Rng(full_mantissa=True)       # enable full 53-bit mantissa
                                                # (52-bit is default)

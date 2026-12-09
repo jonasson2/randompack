@@ -79,7 +79,7 @@ contains
     write(*,'(A)') "  -t seconds    Benchmark time per distribution (default 0.2)"
     write(*,'(A)') "  -c chunk      Chunk size (values per call, default 4096)"
     write(*,'(A)') "  -s seed       RNG seed (default 7)"
-    write(*,'(A)') "  -b            Use bitexact log/exp implementations"
+    write(*,'(A)') "  -b            Use Randompack's bit-exact mode"
   end subroutine
 
   subroutine get_options(engine, bench_time, chunk, seed, bitexact, help, ok)

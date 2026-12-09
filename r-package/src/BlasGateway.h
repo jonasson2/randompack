@@ -66,23 +66,9 @@ static inline void laset(char *uplo, int m, int n, double alpha, double beta, do
   dlaset_(uplo, &m, &n, &alpha, &beta, a, &lda, 1);
 }
 
-static inline void potrf(char *uplo, int n, double a[], int lda, int *info) {
-  dpotrf_(uplo, &n, a, &lda, info, 1);
-}
-
 static inline void posv(char *uplo, int n, int nrhs, double a[], int lda, double b[],
                         int ldb, int *info) {
   dposv_(uplo, &n, &nrhs, a, &lda, b, &ldb, info, 1);
-}
-
-static inline void pstrf(char *uplo, int n, double a[], int lda, int piv[], int *rank,
-								 double tol, double work[], int *info) {
-#if defined(LOCAL_DPSTRF)
-  rp_dpstrf(uplo, n, a, lda, piv, rank, tol, work, info);
-#else
-  dpstrf_(uplo, &n, a, &lda, piv, rank, &tol, work, info, 1);
-#endif  
-  for (int i=0; i<n; i++) piv[i]--;
 }
 
 static inline void scal(int m, double alpha, double *x, int incx) {
@@ -126,31 +112,18 @@ static inline void syrk(char *uplo, char *trans, int m, int n, double alpha, dou
 #include "ref_dtrmm.inc"
 #include "ref_mvn.inc"
 
-static inline int mvn_potrf(int d, double L[], bool bitexact) {
-  if (bitexact) return rp_ref_dpotrf(d, L, d);
-  int info;
-  potrf("L", d, L, d, &info);
-  return info;
-}
-
-static inline int mvn_pstrf(int d, double L[], int piv[], double tol, double work[],
-  bool bitexact) {
-  if (bitexact) return rp_ref_dpstrf(d, L, d, piv, tol, work);
-  int rank, info;
-  pstrf("L", d, L, d, piv, &rank, tol, work, &info);
-  return rank;
-}
-
-static inline void mvn_gemm(bool trans, int d, size_t len, int width, double L[],
+static inline void mvn_gemm(char layout, int d, size_t len, int width, double L[],
   double Z[], double X[], int ldX, bool bitexact) {
-  if (bitexact) {
-    if (trans) rp_ref_dgemm(false, d, len, width, 1, L, d, Z, width, X, ldX, false);
-    else rp_ref_dgemm(true, len, d, width, 1, Z, len, L, d, X, ldX, false);
+  int n = (int)len;
+  if (layout == 'N') {
+    if (bitexact) rp_ref_dgemm(true, len, d, width, 1, Z, len, L, d, X, ldX, false);
+    else gemm("N", "T", n, d, width, 1, Z, n, L, d, 0, X, ldX);
   }
   else {
-    int n = (int)len;
-    if (trans) gemm("N", "N", d, n, width, 1, L, d, Z, width, 0, X, ldX);
-    else gemm("N", "T", n, d, width, 1, Z, n, L, d, 0, X, ldX);
+    bool rows = layout == 'R';
+    int ldZ = rows ? n : width;
+    if (bitexact) rp_ref_dgemm(rows, d, len, width, 1, L, d, Z, ldZ, X, ldX, false);
+    else gemm("N", rows ? "T" : "N", d, n, width, 1, L, d, Z, ldZ, 0, X, ldX);
   }
 }
 

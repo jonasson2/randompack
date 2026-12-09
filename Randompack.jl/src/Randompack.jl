@@ -1,6 +1,10 @@
 """
-Randompack.jl - Bit-identical random number generation across platforms, with
-multiple engines
+Random number generation with multiple engines and distributions.
+
+For bit-for-bit agreement across platforms, create the generator with
+`rng_create(bitexact=true)` and seed it with `rng_seed!(rng, seed)`. Use the
+same engine, seed, options, distribution parameters, and sequence of calls,
+including the number of draws per call.
 
 Source and documentation: https://github.com/jonasson2/randompack
 
@@ -44,6 +48,8 @@ Advanced / state-control
 - Randompack.deserialize!
 """
 module Randompack
+
+using LinearAlgebra: Symmetric
 
 if Sys.WORD_SIZE != 64
   error("Randompack requires a 64-bit Julia (Sys.WORD_SIZE == 64)")

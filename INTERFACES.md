@@ -31,11 +31,18 @@ interfaces with other libraries and built-in random facilities:
     
 (the first two need compilation/building via meson).
 
-## Cross platform consistency
+## Cross-platform consistency
 
-Given the same engine and seed, samples obtained with the language packages
-agree with each other and with the C library. For U(0,1), N(0,1), Exp(1), and
-discrete distributions the agreement is bit-identical (x == y holds). For the
-remaining distributions, samples agree to within about 2 ulp. All interfaces
-include a `bitexact` parameter which makes the agreement bit-identical for all
-distributions.
+With `bitexact` enabled, draws from all supported distributions agree bit for
+bit across platforms and language interfaces. Use the same engine, seed,
+generator options, distribution parameters, and sequence of calls, including
+the number of draws per call.
+
+In the default mode, draws from U(0,1), N(0,1), Exp(1), and the discrete
+distributions also agree bit for bit. Other univariate distributions typically
+agree to within a few units in the last place.
+
+For multivariate normal draws, use the same covariance matrix, mean, and
+number of vectors per call. Python, R, and Julia return one vector per row
+and use the draw order of the C library's `'N'` layout, also the Fortran
+default. Python uses the C library's `'R'` layout to store each row contiguously.

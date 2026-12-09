@@ -12,17 +12,13 @@ algorithms are implemented directly from their original or standard published
 descriptions, with care taken to avoid undocumented shortcuts or ad-hoc
 modifications.
 
-The library includes several modern random number generators, including multiple
-members of Vigna and Blackman’s xor family, O’Neill’s PCG64, the Philox
-generator by Salmon and Moraes, and Bernstein’s ChaCha20. These generators are
-implemented to match their published reference definitions. In addition it
-contains a new implementation of the ranlux++ generator of Sibidanov, but his
-and other versions of it are GNU-licensed. Where possible, outputs are compared
-directly against upstream implementations and known reference streams to verify
-correctness. A central design goal of Randompack is confidence in correctness,
-supported by extensive testing at multiple levels, including unit tests,
-distributional checks, and direct comparisons with authoritative upstream
-engines and reference implementations.
+The generators include several members of Vigna and Blackman’s xor family,
+O’Neill’s PCG64, the Philox generator by Salmon and Moraes, and Bernstein’s
+ChaCha20. Randompack follows the published reference definitions and provides
+its own MIT-licensed implementation of Sibidanov’s ranlux++ generator, whose
+original implementation is GNU-licensed. The test suite includes unit tests,
+distributional checks, and comparisons with upstream implementations and known
+reference streams.
 
 Randompack is designed for high-performance bulk generation. It uses buffering
 and inlining in tight, low-overhead inner loops, minimizing per-sample overhead
@@ -56,10 +52,8 @@ also in the GitHub repository.
 
 ## Distributions
 
-All distributions are implemented independently of the underlying random number
-generator, allowing any supported distribution to be used with any supported
-generator. The continuous distributions are provided in both double- and
-single-precision (float) variants.
+Any supported distribution can be used with any supported generator. The
+univariate continuous distributions are available in single and double precision.
 
 - raw random bit streams (uint8, uint16, uint32, and uint64)
 - bounded unsigned integers
@@ -91,7 +85,7 @@ following table W denotes the number of 64-bit state words.
 
 | Engine      | W || Description |
 | :--- |:---:| --- | :---                                     |
-| `x256++simd`| 4 || xorshift256++, SIMD accelerated          |
+| `x256++simd`| 4 || xoshiro256++, SIMD accelerated           |
 | `sfc64simd` | 4 || sfc64, SIMD accelerated                  |
 | `x256++`    | 4 || xoshiro256++ (Vigna and Blackman, 2018)  |
 | `x256**`    | 4 || xoshiro256** (Vigna and Blackman, 2018)  |
@@ -113,7 +107,7 @@ A small set of support functions is provided to
 - report the last error condition
 - initialize generators from a seed
 - enable or disable full mantissas for double-precision draws
-- enable or disable bitexact log/exp implementations
+- enable or disable bit-exact sampling
 - set generator state explicitly
 - serialize and deserialize generator state
 
@@ -134,18 +128,19 @@ generator is in use (via randompack_set_state), contrary to the case when they
 are used as pure counter-based generators. Randompack advances their counters
 internally as it fills its buffers.
 
-## Cross platform consistency
+## Cross-platform consistency
 
-Given the same engine and seed, samples obtained on different platforms
-(programming language/computer/compiler/OS/architecture) agree. For U(0,1),
-N(0,1), Exp(1), and integer distributions the agreement is bit-identical (x == y
-holds). For the remaining distributions, samples agree to within about 2 ulp. If
-the `bitexact` parameter is set to `true` the agreement is bit-identical for all
-distributions.
+With `randompack_bitexact(rng, true)`, draws from all supported distributions
+agree bit for bit across platforms. Use the same engine, seed, generator
+options, distribution parameters, and sequence of calls, including the number
+of draws per call.
 
-For multivariate normal draws, bit-exact mode uses deterministic covariance
-factorization and sampling with both full-rank and singular covariances. Compare
-runs with the same inputs, output layout, and number of vectors per call.
+In the default mode, draws from U(0,1), N(0,1), Exp(1), and the integer
+distributions also agree bit for bit. Other univariate distributions typically
+agree to within a few units in the last place. Multivariate normal draws agree
+up to rounding error, even when the covariance matrix is singular or nearly
+singular. For the cross-platform test results, see
+[Testing bit-exactness](#testing-bit-exactness).
 
 ## Verification
 
@@ -156,12 +151,11 @@ sources or widely used mainstream libraries.
 
 Philox is verified against the Random123 reference implementation, ChaCha20
 against the official RFC 8439 test vectors, PCG64 against NumPy, and
-xoshiro256++
-and xoshiro256** against Rust’s standard implementation. For engines where no
-widely accepted reference streams are readily available (xorshift128+,
-xoroshiro128++, cwg128, sfc64, and squares64), verification relies on careful
-implementation of the published algorithms together with the distributional
-tests described in the next section.
+xoshiro256++ and xoshiro256** against Rust’s standard implementation. For
+engines where no widely accepted reference streams are readily available
+(xorshift128+, xoroshiro128++, cwg128, sfc64, and squares64), verification
+relies on careful implementation of the published algorithms together with
+the distributional checks described under [Testing](#testing).
 
 ## SIMD support
 
@@ -235,61 +229,108 @@ for example:
 
 ### Installing from conda-forge
 
-Randompack is also intended to become available on conda-forge. To install the
-library and headers into the current conda environment (once available) use:
+To install the library and headers in the active conda environment, run
+
 ```sh
     conda install -c conda-forge librandompack
 ```
-(the installation prefix is available in $CONDA_PREFIX). To compile and link
-another C program against the installed library using `pkg-config`, first make
-sure that it is available in the environment:
+
+The installation prefix is available in `$CONDA_PREFIX`. To compile and link
+a C program, install `pkg-config` in the same environment and use it to obtain
+the compiler and linker flags.
+
 ```sh
     conda install -c conda-forge pkg-config
-```
-This allows, for example:
-```sh
     cc -o myprog myprog.c $(pkg-config --cflags --libs randompack)
 ```
 
 ## Testing
 
-In addition to the verification described above, the test programs in the
-repository's `tests/` folder check both API behavior and distributional
-correctness. This includes checking that
+The C tests in the repository's `tests/` folder cover API behavior,
+reproducibility, and the statistical properties of the samples. They check,
+for example, that
 
 - zero-length buffers are handled correctly
 - invalid inputs return an error
-- same seed produces identical output
+- the same seed produces identical output
 - different seeds produce different outputs
 - drawn variates are contained in each distribution's support
 - the frequency of each bit in bit streams is statistically balanced
 - counts across all values of bounded and interval integer draws are balanced
-- for continuous distributions, the corresponding PIT-transformed U01
-  distribution
-  exhibits balanced bins, and its mean, variance, skewness, and kurtosis pass
-  statistical tests
+- for continuous distributions, applying the probability integral transform
+  gives uniform samples whose bin counts, mean, variance, skewness, and
+  kurtosis pass statistical tests
   
 The Meson option `build_tests` defaults to true. The test framework
 supports increasing the size of generated test vectors (currently ranging from
 `2e4` to `5e5`) for more comprehensive, longer-running test suites.
 
-To run the test suites:
+The standard, comprehensive, and quick suites can be run as follows.
+
 ```sh
     meson test -C build
     meson test -C build --suite comprehensive
     meson test -C build --suite quick
 ```
-For maximum testing with all execution paths exercised, the comprehensive tests
-should be run on all supported platforms: X86-64 Linux (both AVX2 and AVX-512),
-Arm Mac, Arm Linux and Windows. Since computers with no SIMD support and/or no
-128-bit multiply are rare, the fallback paths should also be tested on one
-platform:
+
+For full coverage, run the comprehensive suite on x86-64 Linux (both AVX2 and
+AVX-512), ARM64 macOS and Linux, and Windows. On one platform, also test the
+built-in BLAS and the fallback code for machines without SIMD or 128-bit
+multiplication. The following script builds and tests each variant in its own
+directory.
+
 ```sh
     scripts/run-test-variants.sh
 ```
 
-This script tests the built-in BLAS, no-128-bit-multiply, and no-SIMD variants
-in separate build directories.
+### Testing bit-exactness
+
+The C tests compare draws from a fixed seed with the same reference results
+on each platform. For uniform, normal, lognormal, gamma, and Weibull draws,
+they compare checksums in both single and double precision. For multivariate
+normal draws, they check the covariance factor and the samples in all three
+layouts using both full-rank and singular covariance matrices. The tests
+expect the same samples in layouts `'N'` (column-major) and `'R'` (row-major).
+Layout `'T'` follows a different draw order. Both the univariate and
+multivariate tests check the next eight bytes from the generator to verify
+how far the stream advanced.
+
+These checks run automatically in the standard suite and appear under
+`Bitexact` in the test output. The comprehensive suite repeats them with an
+eight-word buffer when `build_buf8_tests` is enabled (the default).
+
+To repeat the comparison, use the same Randompack revision on each platform
+and a separate release build directory for each compiler. The following
+example runs both suites with GCC.
+
+```sh
+    CC=gcc meson setup build-gcc --buildtype=release
+    meson test -C build-gcc --print-errorlogs
+    meson test -C build-gcc --setup comprehensive --suite comprehensive --print-errorlogs
+```
+
+Include Clang, Intel `icx`, NVIDIA `nvc`, and MSVC where available. Meson adds
+`-Mnofma` for `nvc` to prevent the compiler from fusing multiply-add operations.
+On systems with an installed BLAS, run the tests with both `-Dblas=system`
+and `-Dblas=builtin`.
+
+#### Verified configurations
+
+The univariate tests and the multivariate normal tests for layouts `'N'` and
+`'T'` passed with each compiler listed below.
+
+| Platform | Compilers |
+| --- | --- |
+| macOS, Apple Silicon (ARM64) | Apple Clang 17.0.0, GCC 15.2.0 |
+| macOS, x86-64 under Rosetta | Apple Clang 17.0.0 |
+| Ubuntu 24.04, NVIDIA DGX Spark (ARM64) | GCC 13.3.0, Clang 18.1.3, NVIDIA `nvc` 26.3 |
+| Ubuntu 24.04, Intel Core i5-1335U (x86-64) | GCC 14.3.0, Clang 18.1.8, Intel `icx` 2026.2.1 |
+| Rocky Linux 8.5, Intel Xeon Platinum 8358 (x86-64) | GCC 14.3.0, Clang 17.0.6, Intel `icx` 2025.3.0, NVIDIA `nvc` 23.7 |
+
+The row-major tests also passed with Apple Clang and GCC on Apple Silicon,
+Apple Clang under Rosetta, and NVIDIA `nvc` on the DGX Spark.
+The Apple Clang build on ARM64 macOS passed the comprehensive suite,
+including the eight-word buffer tests. Testing with MSVC on Windows is pending.
 
 ## Timing
 
@@ -302,10 +343,12 @@ option.
 - `TimeEngines` measures the throughput of each random number generator in
   ns/draw and MB/s by repeatedly drawing blocks of 4096 `uint64` values.
 - `TimeDistributions` reports time per generated value (in ns) for each
-  continuous distribution in double and float, using the default engine
+  univariate continuous distribution in double and float, using the default engine
   (`xoshiro256++`) and bulk draws of 4096-word blocks.
 - `TimeIntegers` reports time per generated value (in ns) for bulk draws of
   selected integer distributions.
+- `TimeMvn` compares multivariate normal sampling times in default and
+  bit-exact modes, both with and without reusing the covariance factor.
 
 There are also timing programs for other random-generation libraries but many 
 of these are tied to the language interface benchmarks. They are described in
@@ -488,12 +531,9 @@ shows usage with error checking.
     }
 ```
 ### Threads example demonstrating spawn key seeding
-In this example each thread uses the same base seed but a different spawn key
-(the thread id), producing reproducible independent substreams. Note that the
-example relies on `assert()` for simplicity; if compiled with `-DNDEBUG` these
-checks become inactive. The example relies on pthreads, usually not available
-on Windows. See `examples/MpiThreadExample.c` in the repository for another
-spawn key example.
+Each thread uses the same base seed and its thread ID as a spawn key,
+giving it an independent, reproducible substream. This example uses POSIX
+threads. See `examples/MpiThreadExample.c` for another use of spawn keys.
 ```c
     // Simple pthread example.
     // Launch M threads. Each thread derives an independent RNG stream from a

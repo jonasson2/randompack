@@ -1127,20 +1127,28 @@ function random_weibull!(rng::RNG, A::AbstractArray{Float32}; shape, scale=1)
   return _fill2!(rng, A, Val(:randompack_weibullf), sh32, sc32, "randompack_weibullf failed")
 end
 
+function _mvn_packed(a, expected_strides)
+  return a isa StridedArray{Float64} && strides(a) == expected_strides &&
+         UInt(pointer(a)) % sizeof(Float64) == 0
+end
+
 """
     random_mvn!(rng, X, Sigma)
     random_mvn!(rng, X, Sigma; mu)
 
-Fill `X` with multivariate normal draws.
+Fill the `n×d` `Float64` matrix `X` with multivariate normal draws, one per row.
+`Sigma` is a positive semidefinite `d×d` covariance matrix. Its entries must
+be finite and its two triangles must agree exactly. The optional mean
+vector `mu` has length `d` and defaults to zero. The calculation uses `Float64`.
 
-`X` is an `n×d` `Float64` matrix of output samples, one draw per row. `Sigma` is the `d×d`
-covariance matrix which must be positive semidefinite. If `mu` is provided, it is the mean
-vector of length `d`; if it is absent, a zero mean is used. If `Sigma` and `mu` are not 
-`Float64` they are converted to `Float64` internally.
+For bit-exact draws, create the generator with `rng_create(bitexact=true)`.
+To reproduce the samples across platforms, use the same engine, seed, generator
+options, and sequence of calls, including the number of rows in each call.
 
 # Examples
 ```julia
-rng = rng_create()
+rng = rng_create("x256++simd"; bitexact=true)
+rng_seed!(rng, 123)
 Sigma = [1.0 0.3; 0.3 2.0]
 mu = [2.0, 3.0]
 X = zeros(100, 2)
@@ -1165,13 +1173,22 @@ function random_mvn!(rng::RNG, X::AbstractMatrix{Float64},
   if d != d1
     throw(ArgumentError("Sigma dimension must match output matrix"))
   end
-  sig = Matrix{Float64}(Sigma)
-  muvec = nothing
-  if mu !== nothing
-    muvec = Vector{Float64}(mu)
-    if length(muvec) != d1
-      throw(ArgumentError("mu length must match Sigma"))
-    end
+  if mu !== nothing && length(mu) != d1
+    throw(ArgumentError("mu length must match Sigma"))
+  end
+  symmetric = Sigma isa Symmetric
+  source = symmetric && Sigma.uplo == 'L' ? parent(Sigma) : Sigma
+  sig = _mvn_packed(source, (1, d1)) ? source : Matrix{Float64}(Sigma)
+  msg = ccall(_sym(:randompack_check_covariance), Cstring,
+              (Ptr{Float64}, Cint, Bool), sig, d1, symmetric)
+  msg == C_NULL || throw(ArgumentError(unsafe_string(msg)))
+  n == 0 && return X
+  muvec = if mu === nothing
+    nothing
+  elseif _mvn_packed(mu, (1,)) && !Base.mightalias(mu, X)
+    mu
+  else
+    Vector{Float64}(mu)
   end
   transp = Ref{Cchar}('N')
   mu_ptr = muvec === nothing ? Ptr{Float64}(C_NULL) : pointer(muvec)
@@ -1186,11 +1203,9 @@ function random_mvn!(rng::RNG, X::AbstractMatrix{Float64},
     _check_ok(ok, rng.ptr, "randompack_mvn failed")
     return nothing
   end
-  if X isa StridedMatrix{Float64}
-    if !(X isa SubArray) || Base.iscontiguous(X)
-      call(X)
-      return X
-    end
+  if _mvn_packed(X, (1, n))
+    call(X)
+    return X
   end
   tmp = Matrix{Float64}(undef, n, d)
   call(tmp)
@@ -1201,18 +1216,22 @@ function random_mvn!(rng::RNG, X::AbstractMatrix{Float64},
 end
 
 """
-    X = random_mvn!(rng, n, Sigma)
-    X = random_mvn!(rng, n, Sigma; mu)
+    random_mvn(rng, n, Sigma)
+    random_mvn(rng, n, Sigma; mu)
 
-Draw `n` multivariate normal variates with covariance `Sigma` and optional mean `mu`. If
-`mu` is absent, a zero mean is used. Returns an `n×d` matrix of Float64 draws, where `d =
-size(Sigma,1)`. `Sigma` must be a positive semidefinite square matrix, and `mu` (if
-provided) must have length `d`.
+Return an `n×d` `Float64` matrix of multivariate normal draws, one per row.
+`Sigma` is a positive semidefinite `d×d` covariance matrix. Its entries must
+be finite and its two triangles must agree exactly. The optional mean
+vector `mu` has length `d` and defaults to zero.
 
+For bit-exact draws, create the generator with `rng_create(bitexact=true)`.
+To reproduce the samples across platforms, use the same engine, seed, generator
+options, and sequence of calls, including the number of rows in each call.
 
 # Examples
 ```julia
-rng = rng_create()
+rng = rng_create("x256++simd"; bitexact=true)
+rng_seed!(rng, 123)
 Sigma = [1.0 0.3; 0.3 2.0]
 X = random_mvn(rng, 100, Sigma)
 Y = random_mvn(rng, 50, Sigma; mu=[1,2])

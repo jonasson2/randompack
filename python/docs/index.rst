@@ -6,9 +6,8 @@ designed for correctness, reproducibility, and cross-language
 consistency. It provides modern random number generators together
 with a wide range of commonly used probability distributions.
 
-The Python interface is built on a C11 core shared with the C,
-Fortran, and R bindings. Under the same engine and seed, streams
-are compatible across languages.
+The Python interface shares its C11 core with the Fortran, R, and Julia
+interfaces.
 
 Quick example
 -------------
@@ -23,9 +22,11 @@ Quick example
 Reproducibility and substreams
 ------------------------------
 
-Randompack emphasizes deterministic reproducibility. Generators
-may be seeded explicitly and support reproducible construction
-of independent substreams via optional spawn keys.
+With ``randompack.Rng(bitexact=True)``, draws from all supported distributions
+agree bit for bit across platforms. Use the same engine, seed, generator
+options, distribution parameters, and sequence of calls, including the number
+of draws per call. To create reproducible substreams, give each generator
+the same seed and a distinct spawn key.
 
 .. code-block:: python
 
@@ -34,7 +35,7 @@ of independent substreams via optional spawn keys.
     results = [None, None]
 
     def worker(i):
-        rng = randompack.Rng()
+        rng = randompack.Rng(bitexact=True)
         rng.seed(123, spawn_key=[i])
         results[i] = rng.normal(1000)
 

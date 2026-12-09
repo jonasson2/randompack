@@ -13,6 +13,7 @@ logical(c_bool), parameter :: C_TRUE = .true._c_bool
 type :: randompack_rng
   type(c_ptr) :: p = c_null_ptr
 contains
+  ! Set bitexact=.true. at creation for bit-exact draws from all distributions.
   procedure :: create => rp_create
   procedure :: free => rp_free
   procedure :: duplicate => rp_duplicate
@@ -87,6 +88,7 @@ contains
   procedure, private :: skew_normalf_mat
   generic :: skew_normal => skew_normal_vec, skew_normal_mat, &
     skew_normalf_vec, skew_normalf_mat
+  ! For bit-exact multivariate normal draws, set bitexact=.true. when creating the RNG.
   procedure :: mvn => mvn_mat
   procedure, private :: int32_vec
   procedure, private :: int32_mat
@@ -1604,13 +1606,19 @@ subroutine skew_normalf_mat(self, x, mu, sigma, alpha)
   call check_call(self, c_ok, "skew_normal")
 end subroutine
 
+!> Fill x with multivariate normal draws. Sigma is the covariance matrix and mu
+!! is the optional mean vector (default zero). A zero-sample output leaves the stream unchanged.
+!! For bit-exact draws, call rng%create(bitexact=.true.) and then rng%seed(seed).
+!! Use the same engine, generator options, seed, inputs, and sequence of call sizes.
+!! The default trans='N' fills x(n,d) with one draw per row, in the same order as
+!! R, Python, and Julia. With trans='T', x(d,n) has one draw per column and the
+!! generator uses a different draw order.
 subroutine mvn_mat(self, x, Sigma, mu, trans)
   class(randompack_rng), intent(inout) :: self
-  double precision, intent(out), target :: x(:,:)
-  double precision, intent(in) :: Sigma(:,:)
-  double precision, intent(in), optional :: mu(:)
+  double precision, contiguous, intent(out), target :: x(:,:)
+  double precision, contiguous, target, intent(in) :: Sigma(:,:)
+  double precision, contiguous, target, intent(in), optional :: mu(:)
   character(len=1), intent(in), optional :: trans
-  double precision, allocatable, target :: sig_tmp(:,:), mu_tmp(:)
   type(c_ptr) :: mu_ptr
   character(kind=c_char), target :: transp
   character(len=1) :: trans1
@@ -1624,17 +1632,10 @@ subroutine mvn_mat(self, x, Sigma, mu, trans)
   if (d1 <= 0 .or. d2 /= d1) then
     error stop "mvn: Sigma must be a non-empty square matrix"
   end if
-  allocate(sig_tmp(d1, d1))
-  sig_tmp = Sigma
   if (present(mu)) then
     if (size(mu) /= d1) then
       error stop "mvn: mu length must match Sigma"
     end if
-    allocate(mu_tmp(d1))
-    mu_tmp = mu
-    mu_ptr = c_loc(mu_tmp(1))
-  else
-    mu_ptr = c_null_ptr
   end if
   trans1 = 'N'
   if (present(trans)) trans1 = trans
@@ -1655,9 +1656,12 @@ subroutine mvn_mat(self, x, Sigma, mu, trans)
     n = int(size(x, 2), c_size_t)
     ldX = int(size(x, 1), c_int)
   end if
+  if (n == 0) return
+  mu_ptr = c_null_ptr
+  if (present(mu)) mu_ptr = c_loc(mu(1))
   transp = trans1
   d = int(d1, c_int)
-  c_ok = crp_mvn(c_loc(transp), mu_ptr, c_loc(sig_tmp(1, 1)), d, &
+  c_ok = crp_mvn(c_loc(transp), mu_ptr, c_loc(Sigma(1, 1)), d, &
     n, c_loc(x(1, 1)), ldX, c_null_ptr, self%p)
   call check_call(self, c_ok, "mvn")
 end subroutine

@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "getopt.h"
 #include "randompack.h"
 #include "randompack_config.h"
@@ -20,7 +21,7 @@ typedef struct {
 } mvn_benchmark;
 
 static void usage(FILE *out) {
-  fprintf(out, "Usage: TimeMvn [-d dimension] [-n vectors] [-r rank] [-l N|T]\n"
+  fprintf(out, "Usage: TimeMvn [-d dimension] [-n vectors] [-r rank] [-l N|T|R]\n"
     "               [-e engine] [-t seconds] [-h]\n"
     "Defaults: dimension 64, 1024 vectors per call, full rank, layout T,\n"
     "          engine x256++simd, 0.15 seconds per measurement.\n"
@@ -55,7 +56,7 @@ static void set_inputs(mvn_benchmark *b) {
 }
 
 static bool mvn_call(mvn_benchmark *b, mvn_operation op, randompack_rng *rng) {
-  int ldX = b->layout[0] == 'T' ? b->d : b->n;
+  int ldX = b->layout[0] == 'N' ? b->n : b->d;
   if (op == FACTOR) {
     return randompack_mvn(b->layout, 0, b->Sigma, b->d, 0, 0, 0, b->L, rng);
   }
@@ -135,7 +136,7 @@ int main(int argc, char **argv) {
   if (!b.rank) b.rank = b.d;
   if (optind < argc || b.d < 1 || b.n < 1 || b.rank > b.d
       || b.d > INT_MAX/b.d || b.n > INT_MAX/b.d
-      || (b.layout[0] != 'T' && b.layout[0] != 'N') || b.layout[1]) goto bad_options;
+      || !strchr("NTR", b.layout[0]) || !b.layout[0] || b.layout[1]) goto bad_options;
   bool ok = false;
   randompack_rng *rng = randompack_create(b.engine);
   if (!rng || randompack_last_error(rng)) goto finish;

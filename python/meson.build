@@ -16,7 +16,7 @@
 # only needed if pyproject.toml, package layout, or Python version changes.
 
 project('randompack', 'c',
-  version: '0.1.11',
+  version: '0.1.12',
   default_options: ['c_std=c11']
 )
 
@@ -45,15 +45,23 @@ python_api_sources = files('randompack/randompack_python_api.c')
 
 deps = [py_dep, numpy_dep]
 external_randompack = get_option('external_randompack')
+using_builtin_blas = false
+builtin_blas_link_args = []
+builtin_blas_link_depends = []
 
 if external_randompack
-  deps += [dependency('randompack', method: 'pkg-config', required: true)]
+  native_dep = dependency('randompack', method: 'pkg-config', version: '>=0.1.12')
+  deps += [native_dep]
   core_sources = []
   extra_sources = []
   extra_objs = []
   core_c_args = []
   message('Using external randompack library from pkg-config')
 else
+
+if cc.get_id() == 'nvidia_hpc'
+  add_project_arguments('-Mnofma', language: 'c')
+endif
 
 host_system = host_machine.system()
 build_avx2 = false
@@ -98,8 +106,6 @@ endif
 extra_sources = []
 extra_objs = []
 core_c_args = []
-builtin_blas_link_args = []
-builtin_blas_link_depends = []
 if cc.has_argument('-O3')
   core_c_args += ['-O3']
 endif
@@ -115,7 +121,6 @@ conda_option = get_option('conda')
 blas_dep = disabler()
 lapack_dep = disabler()
 blas_found = 'none'
-using_builtin_blas = false
 using_accelerate = false
 
 if conda_option
@@ -193,10 +198,7 @@ else
   using_accelerate = (host_system == 'darwin') and (blas_found == 'Accelerate')
 endif
 
-local_dpstrf = using_accelerate or using_builtin_blas
-
-if local_dpstrf
-  core_c_args += ['-DLOCAL_DPSTRF']
+if using_accelerate or using_builtin_blas
   extra_sources += files('src/rp_dpstrf.c')
   if using_builtin_blas
     add_languages('fortran', required: true, native: false)

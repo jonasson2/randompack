@@ -13,7 +13,8 @@ build-backend = "mesonpy"
 
 [project]
 name = "randompack"
-version = "0.1.11"
+version = "0.1.12"
+description = "Random number generation with multiple engines and optional bit-exact sampling across platforms"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
@@ -30,18 +31,11 @@ Issues = "https://github.com/jonasson2/randompack/issues"
 
 [tool.cibuildwheel]
 skip = "*t-*"
-test-requires = ["numpy"]
-test-command = """
-python -c "import numpy as np
-import randompack
-rng = randompack.Rng()
-rng.unif(10)
-Sig = np.array([[2,1],[1,2]])
-rng.mvn(4, Sig)
-print('wheel smoke test OK')
-"
-python {project}/scripts/check-builtin-blas-exports.py {project}/src/blas.f --module randompack._core --require PyInit__core
-"""
+test-requires = ["numpy", "pytest"]
+test-command = [
+  "python -m pytest -q --import-mode=importlib {project}/tests",
+  "python {project}/scripts/check-builtin-blas-exports.py {project}/src/blas.f --module randompack._core --require PyInit__core",
+]
 
 [tool.cibuildwheel.windows]
 config-settings = { "setup-args" = "--vsenv -Dblas=builtin" }

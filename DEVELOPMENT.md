@@ -31,6 +31,15 @@ under the checkout-local `install/` prefix.
     meson test -C build --print-errorlogs
     meson test -C debug --print-errorlogs
 
+`meson test` runs the bit-exact checks automatically. The `Bitexact` row in
+the C test output covers both univariate and multivariate draws. The `Mvn`
+tests check the multivariate normal API, array layouts, and sample statistics.
+The bit-exact reference values are in
+[tests/TestBitexact.c](tests/TestBitexact.c).
+
+Use a separate build directory for each compiler. The README gives the
+[test commands and results](README.md#testing-bit-exactness).
+
 ### Install:
     meson install -C build      # used for Julia and Fortran
                                 # (copies library to ./install)
@@ -97,6 +106,10 @@ under the checkout-local `install/` prefix.
     Then
        >>> import randompack
     will automatically rebuild the module after changes to C/Cython sources.
+
+The Python package normally builds its bundled C library. For an external
+build, set `-Dexternal_randompack=true` and point `PKG_CONFIG_PATH` at
+Randompack 0.1.12 or later.
 
 ### Python C API interoperability
     Companion Python extensions can accept a `randompack.Rng` object and use it
@@ -169,6 +182,13 @@ under the checkout-local `install/` prefix.
     export JULIA_PROJECT=.             # unless set in .zshrc/.bashrc
     julia test/runtests.jl             # run the Julia tests
 
+The Python, R, Julia and Fortran tests compare bit-exact multivariate normal
+samples and the next eight bytes from the generator with the reference in
+`tests/TestBitexact.c`. They also check a rank-two covariance for which fusing
+a multiply and an add changes the result. To run the Julia tests against a
+local build, set `RANDOMPACK_LIB` to the absolute path of the shared library
+in `build/src` before starting Julia.
+
 ## BENCHMARKING
     cd <project-root>/build/examples   # enter build folder
     TimeDistributions                  # benchmark distributions with C randompack
@@ -186,12 +206,13 @@ under the checkout-local `install/` prefix.
     .                                           # the other benchmark programs also accept -h
 
     build/benchmark/TimeMvn -d 64 -n 1024      # full-rank covariance
+    build/benchmark/TimeMvn -d 64 -n 1024 -l R # Python's row-major layout
     build/benchmark/TimeMvn -d 64 -r 32 -n 1024 -l N  # rank-deficient covariance
 
-`TimeMvn` reports median microseconds per call for factorization alone, drawing
-with a reused factor, and factorization plus drawing. It runs each workload
-with the default and bit-exact settings. Use the same release build, engine,
-layout and BLAS thread settings for comparisons.
+`TimeMvn` times covariance factorization, sampling with a saved factor, and the
+two operations together. It reports the median time in microseconds per call
+in default and bit-exact modes. For comparisons, use the same release build,
+engine, output layout, and number of BLAS threads.
 
 ## EXTRA TESTING
     scripts/run-test-variants.sh  # Run built-in BLAS, no128, and nosimd variants
@@ -232,36 +253,21 @@ are not exported from the shared library.
     Rng_test -h                            # help
 
 ## JULIA RELEASE
-    Yggdrasil (Julia):
-    scripts/make-julia-tarball.sh       # create .tar.gz file with C library in archives/
-    cd archives                         # clone of github.com/jonasson2/randompack-src
-    – update packaging/build_tarballs.jl # version and GitSource commit for this release
-                                         # set_version.sh does not update this file
-    git commit -am "Release x.y.z"      #
-    git push                            # 
-    git tag vx.y.z                      # (can also use local tarball from build_tarball.jl
-    git push origin vx.y.z              # push new tag
-    julia build_tarballs.jl --debug                  # 
-      --verbose --deploy=local                       # Check all platforms
-      x86_64-linux-gnu-libgfortran5-cxx11            # locally
-      [repeat for all platforms]                     #
-    git clone git@github.com:jonasson2/Yggdrasil.git #
-    update build_tarballs.jl in R/Randompack         # - in the clone
-    git commit -m "Add Randompack -vx.y.z            #
-    git push                                         # push to Yggdrasil
-    gh pr create --repo JuliaPackaging/Yggdrasil \   # open pull request for a merge
-         --title "Add Randompack vX.Y.Z" \           # 
-         --body "New version of Randompack"          #
+Commit the C release and tag it `vX.Y.Z` before building the Julia binary.
+Push the commit and tag so BinaryBuilder can fetch that revision.
+Set `version` in `packaging/build_tarballs.jl` to the release number. The
+local recipe resolves the tag to its commit and builds the C library from
+that source.
 
-    For Julia General registry:
-    Wait for the Yggdrasil merge
-    in julia:
-      ] activate Randompack.jl
-      ] add Randompack_jll
-      ] update
-    Commit and push randompack (including Randompack.jl)
-    Tag it vX.Y.Z
-    Comment on the new commit on github: @JuliaRegistrator register
+For the Yggdrasil pull request, copy the recipe to `R/Randompack/build_tarballs.jl`.
+Replace the local tag lookup with the literal 40-character commit printed by
+`git rev-parse 'vX.Y.Z^{commit}'` in the Randompack checkout. Run BinaryBuilder
+for the target platforms and submit the pinned recipe to Yggdrasil.
+
+After the matching `Randompack_jll` is available, instantiate the Julia project
+in a clean checkout, run `Pkg.test()` against the packaged binary, and register
+the wrapper with JuliaRegistrator. The minimum JLL version in `[compat]` must
+provide the C functionality used by the wrapper.
 
 ## PYTHON PIPY
     Create release-tool environment:
@@ -313,14 +319,16 @@ are not exported from the shared library.
     From r-package:
     R -e "devtools::document()"            # Creates man docs
     R -e "devtools::build_readme()"        # Creates README.md from README.Rmd
-    R -e "devtools::check_win_devel()"     # offline-check of Windows
-    R -e "devtools::check_win_release()"   # do.
 
     From project root:
     R CMD build r-package
     R CMD check randompack_*.tar.gz
     R CMD check --as-cran randompack_*.gz  # complete checking
                                            # edit cran-comments.md with results
+
+    Run Windows checks from r-package. Win-builder emails the maintainer the results.
+    R -e "devtools::check_win_devel()"     # upload to win-builder for R-devel
+    R -e "devtools::check_win_release()"   # upload to win-builder for R-release
 
 ## CONDA-FORGE
     When the version is bumped and a version tag pushed, a pull request (PR) is

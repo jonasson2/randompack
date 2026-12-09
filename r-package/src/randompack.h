@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define RANDOMPACK_VERSION "0.1.11"
+#define RANDOMPACK_VERSION "0.1.12"
 
 typedef struct randompack_rng randompack_rng;
 
@@ -16,6 +16,8 @@ extern "C" {
 #endif
 
 //================================== CREATION AND SETUP ==================================
+
+const char *randompack_version(void); // Version of the loaded C library
 
 randompack_rng *randompack_create( // Create randomized RNG with given engine, error → 0
   const char *engine    // in      Engine identifier, one of:
@@ -106,9 +108,9 @@ bool randompack_full_mantissa( // Use full mantissa (default false)
   bool enable           // in      true → 24/53-bit mantissa, false → 23/52-bit
 );
 
-bool randompack_bitexact( // Use bit-exact numerical routines, including MVN (default false)
+bool randompack_bitexact( // Configure bit-exact sampling for all distributions
   randompack_rng *rng,  // in/out  Random number generator
-  bool enable           // in      true → bitexact, false → fast, vectorized
+  bool enable           // in      true → bit-exact mode, false → default mode
 );
 
 bool randompack_set_state( // Set state of general engine directly
@@ -316,17 +318,25 @@ bool randompack_skew_normal( // Generate skew-normal random numbers, false on er
 
 //================================= MULTIVARIATE NORMAL ==================================
 
-// Only the lower triangle of Sig is read. A factor returned in L can be reused for
-// the same covariance. Pivoted factors may be dense with trailing zero columns.
+#define RANDOMPACK_MVN_ROW_MAJOR 'R' // X[i*ldx + j] is coordinate j of sample i
+
+// Check a dense d×d covariance for finite entries and exact symmetry.
+// With lower_only, check finiteness in the stored column-major lower triangle.
+// Return 0 on success or a static error message.
+const char *randompack_check_covariance(const double Sig[], int d, bool lower_only);
+
+// Both modes use the same Cholesky factorization. For bit-exact draws, call
+// randompack_bitexact(rng, true) before sampling.
+// "N" and "R" share a draw order. "T" uses a different order.
 bool randompack_mvn( // Generate multivariate normal randoms N(mu,Sig), false on error
-  char *transp,         // in      "N" to get n×d X, "T" to get d×n X
+  char *transp,         // in      "N"/"T": column-major n×d/d×n; "R": row-major n×d
   double mu[],          // in      d-vector: mean (0 → zero-mean)
-  double Sig[],         // in      d×d covariance matrix (0 → use L as-is)
+  double Sig[],         // in      d×d covariance, lower triangle (0 → reuse L)
   int d,                // in      Dimension of each vector
-  size_t len,           // in      Number of replicates
+  size_t len,           // in      Number of vectors per call (match for reproducibility)
   double X[],           // out     n×d or d×n matrix of generated vectors
-  int ldx,              // in      Leading dimension of X
-  double L[],           // in/out  d×d Cholesky factor of Sig (or 0)
+  int ldx,              // in      Leading dimension (row stride for "R")
+  double L[],           // in/out  d×d factor or 0. May be dense with final zero columns
   randompack_rng *rng   // in/out  Random number generator
 );
 

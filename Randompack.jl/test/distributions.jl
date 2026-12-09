@@ -1,3 +1,5 @@
+using LinearAlgebra: Symmetric
+
 # Helper: exercise alloc and in-place paths for a distribution.
 function test_dist(allocf, fillf; rng, T, ok_pred, kwargs...)
   x = allocf(rng, T; kwargs...)
@@ -117,9 +119,89 @@ end
   random_mvn!(rng, z, Sigma; mu=mu)
   @test size(z) == (4, 2)
   @test all(isfinite, z)
+  ref = Randompack.duplicate(rng)
+  @test size(random_mvn(rng, 0, Sigma; mu=mu)) == (0, 2)
+  @test random_int(rng, UInt64) == random_int(ref, UInt64)
+  @test_throws ArgumentError random_mvn(rng, 0, Sigma; mu=[1.0])
   @test_throws ArgumentError random_mvn(rng, -1, Sigma)
   @test_throws ArgumentError random_mvn(rng, 2, [1.0 0.0 0.0; 0.0 1.0 0.0])
   @test_throws ArgumentError random_mvn(rng, 2, Sigma; mu=[1.0])
+end
+
+@testset "random_mvn covariance validation and storage" begin
+  rng = rng_create("x256++"; bitexact=true)
+  rng_seed!(rng, 123)
+  ref = Randompack.duplicate(rng)
+  for n in (0, 4)
+    out = fill(-7.0, n, 2)
+    for (i, j, value) in ((1, 2, 1e-15), (1, 2, NaN), (2, 1, Inf), (2, 2, -Inf))
+      sigma = [1.0 0.0; 0.0 1.0]
+      sigma[i, j] = value
+      @test_throws ArgumentError random_mvn!(rng, out, sigma)
+      @test all(==(-7), out)
+    end
+  end
+  @test random_int(rng, UInt64) == random_int(ref, UInt64)
+  sigma = [2.0 1.0; 1.0 3.0]
+  padded = fill(NaN, 4, 2)
+  padded[1:2:end, :] = sigma
+  for s in (view(padded, 1:2:4, :), Int.(sigma),
+            Symmetric([2.0 NaN; 1.0 3.0], :L), Symmetric([2.0 1.0; NaN 3.0], :U))
+    out = fill(2.5, 4, 2)
+    mu = view(out, 1:2)
+    expected = random_mvn(ref, 4, sigma; mu=copy(mu))
+    @test random_mvn!(rng, out, s; mu) == expected
+  end
+  storage = fill(-7.0, 8, 2)
+  out = view(storage, 1:2:8, :)
+  @test random_mvn!(rng, out, sigma) == random_mvn(ref, 4, sigma)
+  @test all(==(-7), view(storage, 2:2:8, :))
+  @test_throws ArgumentError random_mvn(rng, 1, Symmetric([2.0 Inf; 0.0 3.0], :U))
+end
+
+@testset "random_mvn draw order" begin
+  for bitexact in (false, true), n in (1, 1003)
+    rng = rng_create("x256++simd"; bitexact=bitexact)
+    rng_seed!(rng, 123)
+    ref = Randompack.duplicate(rng)
+    expected = hcat(random_normal(ref, n), random_normal(ref, n))
+    x = random_mvn(rng, n, [1.0 0.0; 0.0 1.0])
+    @test reinterpret(UInt64, x) == reinterpret(UInt64, expected)
+    @test random_int(rng, UInt64) == random_int(ref, UInt64)
+  end
+end
+
+@testset "bit-exact random_mvn" begin
+  # C 'N' reference with nonzero mean from tests/TestBitexact.c, one sample per row.
+  L = [1 0 0; 0x1.ffffffcp-1 1 0; -0.5 0.25 2]
+  expected = [
+    0x3ff71a10cb981f00 0xc005828b38c2248e 0xbff180d93fddacde
+    0xbffc32947ff69b90 0xc0110bbd1899f65d 0x3ffda7e1e80c15f6
+    0x3ff70e2f647b9c42 0xc008e2b367ab1b9a 0xbf9c4de2b18a72c0
+    0x3ff95dfef13cf9da 0xbfdac6b1cc08db0c 0xbfd2f03d316345f4
+  ]
+  rng = rng_create("x256++"; bitexact=true)
+  rng_seed!(rng, 123)
+  x = random_mvn(rng, 4, L * L'; mu=[0.5, -2, 1.25])
+  @test reinterpret(UInt64, x) == expected
+  @test random_int(rng, UInt64) == 0x25b1558d50a53475
+end
+
+@testset "bit-exact random_mvn! with a rank-two covariance" begin
+  n = 31
+  L = [0 0; 0.75 0.625; 2 0; 0 1]
+  rng = rng_create("x256++simd"; bitexact=true)
+  rng_seed!(rng, 123)
+  ref = Randompack.duplicate(rng)
+  z = reshape(random_normal(ref, 2*n), n, 2)
+  # Round each product separately before adding them in the second coordinate.
+  expected = hcat(zeros(n), 0.75*z[:, 1] + 0.625*z[:, 2], 2*z[:, 1], z[:, 2])
+  storage = fill(NaN, 2*n, 4)
+  x = @view storage[1:2:end, :]
+  @test random_mvn!(rng, x, L * L') === x
+  @test reinterpret(UInt64, copy(x)) == reinterpret(UInt64, expected)
+  @test all(isnan, @view storage[2:2:end, :])
+  @test random_int(rng, UInt64) == random_int(ref, UInt64)
 end
 
 @testset "random_perm" begin

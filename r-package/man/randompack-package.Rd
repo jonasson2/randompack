@@ -6,7 +6,7 @@
 \alias{randompack-package}
 \title{randompack: Fast Random Number Generation with Multiple Engines and Distributions}
 \description{
-Random number generation library implemented in C with multiple engines and distribution functions, providing an R interface focused on correctness, speed, and reproducibility. Supports various PRNGs including xoshiro256++/**, PCG64, Philox, and ChaCha20, with methods for continuous, discrete, and multivariate distributions.
+Random number generation library implemented in C with multiple engines and distribution functions, providing an R interface focused on correctness, speed, and reproducibility. Supports various PRNGs including xoshiro256++/**, PCG64, Philox, and ChaCha20, with methods for continuous, discrete, and multivariate distributions. An optional bit-exact mode reproduces draws from all supported distributions across platforms.
 }
 \section{Quick Start}{
 
@@ -18,6 +18,10 @@ generate random variates:
   rng <- randompack_rng("pcg64")         # Specify engine
   x <- rng$normal(100, mu=1, sigma=2)    # Generate 100 N(1,2) variates
 }
+
+For bit-for-bit agreement across platforms, use \code{randompack_rng(bitexact = TRUE)}
+and seed the generator with \code{rng$seed(seed)}. Use the same engine, seed,
+generator options, distribution parameters, and sequence of call sizes.
 }
 
 \section{Available Engines}{

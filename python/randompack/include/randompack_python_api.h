@@ -18,6 +18,8 @@ typedef struct {
   randompack_rng *(*create)(const char *engine);
   void (*free_rng)(randompack_rng *rng);
   char *(*last_error)(randompack_rng *rng);
+  // Uses the supplied generator's mode. For bit-exact draws, pass the RNG from
+  // a seeded randompack.Rng(bitexact=True) instance.
   bool (*mvn)(char *transp, double mu[], double Sig[], int d, size_t len,
               double X[], int ldx, double L[], randompack_rng *rng);
   bool (*seed)(int seed, uint32_t *spawn_key, int n_key, randompack_rng *rng);

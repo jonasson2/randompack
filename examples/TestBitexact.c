@@ -29,6 +29,7 @@ typedef enum {
   DIST_SKEW_NORMAL,
   DIST_MVN_N,
   DIST_MVN_T,
+  DIST_MVN_R,
 } dist_t;
 
 static void print_engines(void) {
@@ -91,7 +92,7 @@ static void print_help(void) {
   printf("  pareto       -p xm,alpha\n");
   printf("  weibull      -p shape,scale\n");
   printf("  skew_normal  -p mu,sigma,alpha\n");
-  printf("  mvn-n, mvn-t Fixed full-rank factor, double only; -n counts vectors\n");
+  printf("  mvn-n, mvn-t, mvn-r Fixed full-rank factor, double only; -n counts vectors\n");
 }
 
 static bool streq_ci(const char *a, const char *b) {
@@ -219,8 +220,10 @@ static bool parse_dist(const char *s, dist_t *dist, int *npar) {
     *dist = DIST_SKEW_NORMAL;
     *npar = 3;
   }
-  else if (streq_ci(s, "mvn-n") || streq_ci(s, "mvn-t")) {
-    *dist = streq_ci(s, "mvn-n") ? DIST_MVN_N : DIST_MVN_T;
+  else if (streq_ci(s, "mvn-n") || streq_ci(s, "mvn-t") || streq_ci(s, "mvn-r")) {
+    if (streq_ci(s, "mvn-n")) *dist = DIST_MVN_N;
+    else if (streq_ci(s, "mvn-t")) *dist = DIST_MVN_T;
+    else *dist = DIST_MVN_R;
     *npar = 0;
   }
   else {
@@ -233,6 +236,7 @@ static bool default_params(dist_t dist, double *p, char *text, size_t ntext) {
   switch (dist) {
     case DIST_U01:
     case DIST_NORM:
+    case DIST_MVN_R:
     case DIST_MVN_N:
     case DIST_MVN_T:
       if (ntext > 0) text[0] = '\0';
@@ -287,13 +291,14 @@ static bool fill_double(double *x, size_t len, dist_t dist, double *p, randompac
     case DIST_PARETO: return randompack_pareto(x, len, p[0], p[1], rng);
     case DIST_WEIBULL: return randompack_weibull(x, len, p[0], p[1], rng);
     case DIST_SKEW_NORMAL: return randompack_skew_normal(x, len, p[0], p[1], p[2], rng);
+    case DIST_MVN_R:
     case DIST_MVN_N:
     case DIST_MVN_T: {
       double L[] = {1, 0x1.ffffffcp-1, -0.5, 0, 1, 0.25, 0, 0, 2};
       double mu[] = {0.5, -2, 1.25};
-      bool trans = dist == DIST_MVN_T;
-      return randompack_mvn(trans ? "T" : "N", mu, 0, 3, len, x,
-        trans ? 3 : (int)len, L, rng);
+      char layout = dist == DIST_MVN_T ? 'T' : dist == DIST_MVN_R ? 'R' : 'N';
+      return randompack_mvn(&layout, mu, 0, 3, len, x, layout == 'N' ? (int)len : 3,
+        L, rng);
     }
   }
   return false;
@@ -318,6 +323,7 @@ static bool fill_float(float *x, size_t len, dist_t dist, double *p, randompack_
     case DIST_SKEW_NORMAL: return randompack_skew_normalf(
       x, len, (float)p[0], (float)p[1], (float)p[2], rng
     );
+    case DIST_MVN_R:
     case DIST_MVN_N:
     case DIST_MVN_T: return false;
   }
@@ -373,7 +379,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "TestBitexact: unknown distribution %s\n", dist_name);
     return 1;
   }
-  bool mvn = dist == DIST_MVN_N || dist == DIST_MVN_T;
+  bool mvn = dist == DIST_MVN_N || dist == DIST_MVN_T || dist == DIST_MVN_R;
   if (mvn && use_float) {
     fprintf(stderr, "TestBitexact: MVN requires double precision\n");
     return 1;
@@ -441,7 +447,7 @@ int main(int argc, char **argv) {
       if (mvn) {
         for (size_t i = 0; i < take; i++) {
           for (int j = 0; j < 3; j++) {
-            size_t index = dist == DIST_MVN_T ? 3*i + j : i + j*take;
+            size_t index = dist == DIST_MVN_N ? i + j*take : 3*i + j;
             uint64_t u;
             memcpy(&u, x + index, sizeof(u));
             digest = (digest ^ u)*UINT64_C(1099511628211);

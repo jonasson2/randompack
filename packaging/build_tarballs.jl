@@ -1,12 +1,16 @@
 using BinaryBuilder, Pkg
 
 name = "Randompack"
-version = v"0.1.5"
+version = v"0.1.12"
+
+# Resolve the tagged C release when running this recipe in the Randompack checkout.
+release_ref = "refs/tags/v$(version)^{commit}"
+source_commit = readchomp(`git -C $(@__DIR__) rev-parse --verify $release_ref`)
 
 sources = [
   GitSource(
     "https://github.com/jonasson2/randompack.git",
-    "4f91c55f93b027c72bc46971bf7c3df3a4960145",
+    source_commit,
   ),
 ]
 
@@ -25,7 +29,7 @@ manual_apple_build_backup() {
   rm -rf $BUILD
   mkdir -p $BUILD $prefix/lib $prefix/include $prefix/share/licenses/Randompack
 
-  CDEFS="-D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -DLOCAL_DPSTRF -DUSE_ACCEL_VV"
+  CDEFS="-D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -DUSE_ACCEL_VV"
   COPTS="-O3 -fPIC -fno-math-errno -fno-trapping-math -fomit-frame-pointer"
   COPTS="$COPTS -fno-semantic-interposition"
   if echo "$target" | grep -q '^aarch64-apple-darwin'; then
@@ -53,6 +57,11 @@ P1="${prefix}/lib/pkgconfig:${prefix}/lib64/pkgconfig:${prefix}/share/pkgconfig"
 export PKG_CONFIG_PATH="$P1:${PKG_CONFIG_PATH:-}"
 export CPPFLAGS="-I${prefix}/include ${CPPFLAGS:-}"
 export LDFLAGS="-L${prefix}/lib -L${prefix}/lib64 ${LDFLAGS:-}"
+
+if [[ "${target}" == x86_64-w64-mingw32 ]]; then
+  sed -i "s/build_avx512 = build_avx512 and build_avx2/build_avx512 = build_avx512 and build_avx2 and host_system != 'windows'/" $SRC/meson.build
+  sed -i "/randompack_avx2_used/d; /randompack_avx2_reset/d" $SRC/src/randompack.def
+fi
 
 meson setup build $SRC \
   --cross-file=${MESON_TARGET_TOOLCHAIN} \

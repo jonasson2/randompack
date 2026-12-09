@@ -47,7 +47,7 @@ Options (defaults in brackets):
 Distributions:
   u01, unif, norm, normal, exp, lognormal, gamma, beta, chi2, t, f,
   gumbel, pareto, weibull, skew_normal
-  mvn-n, mvn-t (double only; -n counts vectors)
+  mvn-n, mvn-t, mvn-r (double only; -n counts vectors)
 EOF
 }
 
@@ -87,7 +87,7 @@ if [ "$print_host" = 1 ]; then
   printf "%-10s %s\n" "build:" "$builddir"
 fi
 case "$dist" in
-  [Mm][Vv][Nn]-[NnTt]) check_mvn=true ;;
+  [Mm][Vv][Nn]-[NnTtRr]) check_mvn=true ;;
   *) check_mvn=false ;;
 esac
 if [ "$check_mvn" = true ]; then

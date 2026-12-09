@@ -234,6 +234,10 @@ use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_set_flag, ieee_und
   call r1%seed(123)
   call r1%mvn(Wmvn, Sigma2, trans='T')
   call assert(all(approx_equal_d(Zmvn, Wmvn)), "mvn transpose determinism")
+  call test_mvn_order(1)
+  call test_mvn_order(1003)
+  call test_mvn_bitexact()
+  call test_mvn_rank_two()
 
   !------------------------------------------------------------
   ! Determinism: seed resets stream
@@ -382,6 +386,99 @@ use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_set_flag, ieee_und
   write(*,'(A)') "OK: Fortran randompack tests passed."
 
 contains
+
+  subroutine test_mvn_order(n)
+    integer, intent(in) :: n
+    double precision, parameter :: identity(2,2) = reshape([1d0, 0d0, 0d0, 1d0], [2, 2])
+    type(randompack_rng) :: rng, ref
+    double precision :: x(n,2), expected(n,2)
+    integer(c_int64_t) :: tail(1), ref_tail(1)
+    integer :: mode
+    do mode = 0, 1
+      call rng%create("x256++simd", bitexact=(mode == 1))
+      call rng%seed(123)
+      call rng%duplicate(ref)
+      call ref%normal(expected(:,1))
+      call ref%normal(expected(:,2))
+      call rng%mvn(x, identity)
+      call assert(all(transfer(x, tail) == transfer(expected, tail)), "mvn column draw order")
+      call rng%raw(tail)
+      call ref%raw(ref_tail)
+      call assert(all(tail == ref_tail), "mvn column draw order: subsequent word")
+    end do
+  end subroutine
+
+  subroutine test_mvn_bitexact()
+    integer, parameter :: k = c_int64_t
+    ! C references with nonzero mean from tests/TestBitexact.c, one sample per line.
+    integer(k), parameter :: expected_n(12) = [ &
+      int(z'3ff71a10cb981f00',k), int(z'c005828b38c2248e',k), int(z'bff180d93fddacde',k), &
+      int(z'bffc32947ff69b90',k), int(z'c0110bbd1899f65d',k), int(z'3ffda7e1e80c15f6',k), &
+      int(z'3ff70e2f647b9c42',k), int(z'c008e2b367ab1b9a',k), int(z'bf9c4de2b18a72c0',k), &
+      int(z'3ff95dfef13cf9da',k), int(z'bfdac6b1cc08db0c',k), int(z'bfd2f03d316345f4',k)]
+    integer(k), parameter :: expected_t(12) = [ &
+      int(z'3ff71a10cb981f00',k), int(z'c00a8c41db20df54',k), int(z'4000c158a196c110',k), &
+      int(z'3ff95dfef13cf9da',k), int(z'c00460942613f604',k), int(z'3fd341dbaa9062a8',k), &
+      int(z'bff8d39631f00d8a',k), int(z'c00c71a0c7f485c2',k), int(z'3fedf3b26a5fad70',k), &
+      int(z'3fce36be873ab12c',k), int(z'c00349e2aa4bd87c',k), int(z'3fcbe63e96aa8c20',k)]
+    integer(k), parameter :: expected_tail = int(z'25b1558d50a53475',k)
+    double precision, parameter :: a = 1d0 - 2d0**(-27), mu(3) = [0.5d0, -2d0, 1.25d0]
+    double precision, parameter :: L(3,3) = reshape( &
+      [1d0, a, -0.5d0, 0d0, 1d0, 0.25d0, 0d0, 0d0, 2d0], [3, 3])
+    type(randompack_rng) :: rng
+    double precision :: sigma(3,3), x(4,3), xt(3,4), storage(8,3), empty(0,3), empty_t(3,0)
+    double precision :: sig_storage(6,3), mu_storage(6)
+    integer(k) :: tail(1)
+    sigma = matmul(L, transpose(L))
+    call rng%create("x256++", bitexact=.true.)
+    call rng%seed(123)
+    call rng%mvn(empty, sigma, mu)
+    call rng%mvn(empty_t, sigma, mu, trans='T')
+    call rng%mvn(x, sigma, mu)
+    call assert(all(transfer(transpose(x), tail) == expected_n), "bit-exact mvn N")
+    call rng%raw(tail)
+    call assert(tail(1) == expected_tail, "bit-exact mvn N: subsequent word")
+    call rng%seed(123)
+    storage = -999
+    sig_storage = -999
+    mu_storage = -999
+    sig_storage(1::2,:) = sigma
+    mu_storage(1::2) = mu
+    call rng%mvn(storage(1::2,:), sig_storage(1::2,:), mu_storage(1::2))
+    call assert(all(transfer(storage(1::2,:), tail) == transfer(x, tail)), "mvn array section: samples")
+    call assert(all(transfer(storage(2::2,:), tail) == transfer(-999d0, 0_k)), "mvn array section: untouched rows")
+    call rng%seed(123)
+    call rng%mvn(xt, sigma, mu, trans='T')
+    call assert(all(transfer(xt, tail) == expected_t), "bit-exact mvn T")
+    call rng%raw(tail)
+    call assert(tail(1) == expected_tail, "bit-exact mvn T: subsequent word")
+  end subroutine
+
+  subroutine test_mvn_rank_two()
+    integer, parameter :: n = 31
+    double precision, parameter :: L(4,2) = reshape( &
+      [0d0, 0.75d0, 2d0, 0d0, 0d0, 0.625d0, 0d0, 1d0], [4, 2])
+    type(randompack_rng) :: rng, ref
+    double precision :: z(n,2), x(n,4), expected(n,4)
+    ! Store both rounded products so the compiler cannot fuse the multiply and add.
+    double precision, volatile :: products(n,2)
+    integer(c_int64_t) :: tail(1), ref_tail(1)
+    call rng%create("x256++simd", bitexact=.true.)
+    call rng%seed(123)
+    call rng%duplicate(ref)
+    call ref%normal(z)
+    products(:,1) = 0.75d0*z(:,1)
+    products(:,2) = 0.625d0*z(:,2)
+    expected(:,1) = 0
+    expected(:,2) = products(:,1) + products(:,2)
+    expected(:,3) = 2*z(:,1)
+    expected(:,4) = z(:,2)
+    call rng%mvn(x, matmul(L, transpose(L)))
+    call assert(all(transfer(x, tail) == transfer(expected, tail)), "bit-exact mvn rank two")
+    call rng%raw(tail)
+    call ref%raw(ref_tail)
+    call assert(all(tail == ref_tail), "bit-exact mvn rank two: subsequent word")
+  end subroutine
 
   logical function is_perm32(x)
     integer(c_int32_t), intent(in) :: x(:)

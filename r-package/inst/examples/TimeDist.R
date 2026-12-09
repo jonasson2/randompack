@@ -18,7 +18,7 @@ seed <- NA_integer_
 print_help <- function() {
   cat("Usage: Rscript TimeDist.R [-h] [-b] [-c chunk] [-e engine] [-t sec] [-s seed] [engine]\n")
   cat("  -h         Show this help message\n")
-  cat("  -b         Enable bitexact mode\n")
+  cat("  -b         Use Randompack's bit-exact mode\n")
   cat("  -c chunk   Set chunk size (default 4096)\n")
   cat("  -e engine  Set RNG engine (default x256++simd)\n")
   cat("  -t sec     Set time per case in seconds (default 0.2)\n")

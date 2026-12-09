@@ -1,5 +1,6 @@
 LIBRARY randompack
 EXPORTS
+  randompack_version
   randompack_create
   randompack_seed
   randompack_randomize
@@ -45,6 +46,7 @@ EXPORTS
   randompack_weibull
   randompack_skew_normal
   randompack_mvn
+  randompack_check_covariance
   randompack_u01f
   randompack_uniff
   randompack_normf

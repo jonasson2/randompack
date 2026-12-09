@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.1.12] - 2026-12-06
+
+- Extend the generator's `bitexact` option to multivariate normal draws with
+  full-rank or singular covariance matrices. Samples agree bit for bit across
+  platforms and language interfaces when the generator settings, seed, inputs,
+  and sequence of calls match, including the draw order and number of vectors
+  per call.
+- Multivariate normal draws from singular and nearly singular covariance
+  matrices are now repeatable across platforms within floating-point rounding
+  tolerance in default mode. Randompack uses its own Cholesky routines to
+  compute the same factor and rank from identical inputs, with optimized BLAS
+  for the final multiplication. This can change draws and subsequent RNG
+  results for a fixed seed.
+- Change Python's `Rng.mvn` to use the same draw order as R, Julia, and the
+  default Fortran interface. The new C layout `'R'` writes each sample
+  directly into a contiguous Python row. With a fixed seed,
+  both the MVN samples and subsequent draws can differ from earlier Python
+  releases.
+- Fix multivariate normal draws into strided Fortran array sections and
+  requests for zero draws in R, Julia, and Fortran.
+- The Python and Julia MVN input checks now reject asymmetric and nonfinite
+  covariance matrices.
+- Reduce R call overhead for continuous draws. Small univariate batches are
+  about twice as fast in benchmarks.
+- Reduce Python call overhead for univariate continuous draws. In benchmarks
+  with batches of 1 and 16, uniform and normal draws were about twice as fast
+  when returning a new array and 3–4 times as fast when filling a preallocated
+  array with `out=`.
+
 ## [0.1.11] - 2026-08-27
 
 - Rename the conda-forge C and Fortran library output from `randompacklib` to

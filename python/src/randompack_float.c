@@ -38,10 +38,12 @@ bool randompack_uniff(float x[], size_t len, float a, float b, randompack_rng *r
   rng->last_error = 0;
   rand_float(x, len, rng);
   if (a == 0 && b == 1) return true;
-#if defined(FP_FAST_FMA)
-  float w = nextafterf(b - a, 0.0f);
-#else
   float w = b - a;
+  // Keep the width adjustment consistent across bit-exact builds.
+#if defined(FP_FAST_FMA)
+  w = nextafterf(w, 0);
+#else
+  if (rng->bitexact) w = nextafterf(w, 0);
 #endif
   shift_scale_float_inplace(x, len, a, w, rng);
   return true;

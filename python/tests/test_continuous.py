@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 import randompack as rp
 
@@ -75,6 +76,33 @@ def test_unif_normal_float32():
     a = np.empty((7, 11), dtype=np.float32)
     rng.normal(out=a, mu=2.0, sigma=3.0)
     assert_finite(a)
+
+
+@pytest.mark.parametrize("size", [0, 1, 16, (), (2, 3), np.int64(4)])
+def test_float_output_matches_allocated_draws(size):
+    rng = rp.Rng(pick_engine())
+    rng.seed(123)
+    draws = rng.normal(size)
+    out = np.empty(size, dtype=np.float64)
+    assert draws.shape == out.shape
+    assert draws.dtype == out.dtype
+    rng.seed(123)
+    assert rng.normal(out=out) is out
+    np.testing.assert_array_equal(draws, out)
+
+
+def test_float_output_validation():
+    rng = rp.Rng(pick_engine())
+    for dtype in (np.float32, np.float64):
+        swapped = np.dtype(dtype).newbyteorder("S")
+        with pytest.raises(TypeError, match="out must be float32 or float64"):
+            rng.unif(out=np.empty(4, dtype=swapped))
+    out = np.empty(4)
+    with pytest.raises(ValueError, match="contiguous"):
+        rng.unif(out=out[::2])
+    out.flags.writeable = False
+    with pytest.raises(ValueError, match="writable"):
+        rng.unif(out=out)
 
 
 def test_other_continuous_float64():
@@ -169,3 +197,102 @@ def test_mvn():
         rng.mvn(2, np.ones((2, 3)))
     with np.testing.assert_raises(ValueError):
         rng.mvn(2, Sigma, mu=np.array([1.0]))
+
+
+@pytest.mark.parametrize("bitexact", [False, True])
+def test_mvn_draw_order(bitexact):
+    rng = rp.Rng("x256++simd", bitexact=bitexact)
+    rng.seed(123)
+    ref = rng.duplicate()
+    n, d = 1003, 2
+    expected = np.column_stack([ref.normal(n) for _ in range(d)])
+    out = np.empty((n, d))
+    assert rng.mvn(Sigma=np.eye(d), out=out) is out
+    np.testing.assert_array_equal(out, expected)
+    assert rng.raw(8) == ref.raw(8)
+
+
+@pytest.mark.parametrize("n", [0, 4])
+def test_mvn_rejects_invalid_covariance_before_drawing(n):
+    rng = rp.Rng()
+    ref = rng.duplicate()
+    out = np.full((n, 2), -7.0)
+    for i, j, value, message in [(0, 1, 1e-15, "symmetric"), (0, 1, np.nan, "finite"),
+                                  (1, 0, np.inf, "finite"), (1, 1, -np.inf, "finite")]:
+        sigma = np.eye(2)
+        sigma[i, j] = value
+        with pytest.raises(ValueError, match=message):
+            rng.mvn(Sigma=sigma, out=out)
+        assert np.all(out == -7.0)
+    assert rng.raw(8) == ref.raw(8)
+
+
+def test_mvn_bitexact_reference():
+    # C 'N' reference with nonzero mean from tests/TestBitexact.c.
+    L = np.array([[1, 0, 0], [float.fromhex("0x1.ffffffcp-1"), 1, 0],
+                  [-0.5, 0.25, 2]])
+    expected = np.array([
+        [0x3FF71A10CB981F00, 0xC005828B38C2248E, 0xBFF180D93FDDACDE],
+        [0xBFFC32947FF69B90, 0xC0110BBD1899F65D, 0x3FFDA7E1E80C15F6],
+        [0x3FF70E2F647B9C42, 0xC008E2B367AB1B9A, 0xBF9C4DE2B18A72C0],
+        [0x3FF95DFEF13CF9DA, 0xBFDAC6B1CC08DB0C, 0xBFD2F03D316345F4],
+    ], dtype=np.uint64)
+    rng = rp.Rng("x256++", bitexact=True)
+    rng.seed(123)
+    samples = rng.mvn(4, L @ L.T, mu=[0.5, -2, 1.25])
+    assert samples.flags.c_contiguous
+    np.testing.assert_array_equal(samples.view(np.uint64), expected)
+    assert rng.raw(8) == bytes.fromhex("75 34 a5 50 8d 55 b1 25")
+
+
+def test_mvn_empty_and_single_draw():
+    rng = rp.Rng("x256++", bitexact=True)
+    rng.seed(123)
+    ref = rng.duplicate()
+    sigma = np.eye(2)
+    assert rng.mvn(0, sigma).shape == (0, 2)
+    samples = rng.mvn(Sigma=sigma)
+    assert samples.shape == (1, 2)
+    assert samples.flags.c_contiguous
+    np.testing.assert_array_equal(samples, [[ref.normal(), ref.normal()]])
+
+
+def test_mvn_bitexact_singular():
+    # Pivoting recovers these two factor columns. The second coordinate
+    # detects a fused multiply-add even when the RNG advances identically.
+    L = np.array([[0, 0], [0.75, 0.625], [2, 0], [0, 1]])
+    n = 31
+    rng = rp.Rng("x256++simd", bitexact=True)
+    rng.seed(123)
+    ref = rng.duplicate()
+    z1, z2 = ref.normal(2*n).reshape(2, n)
+    expected = np.column_stack((np.zeros(n), 0.75*z1 + 0.625*z2, 2*z1, z2))
+    samples = rng.mvn(n, L @ L.T)
+    np.testing.assert_array_equal(samples.view(np.uint64), expected.view(np.uint64))
+    assert rng.raw(8) == ref.raw(8)
+
+
+@pytest.mark.parametrize("bitexact", [False, True])
+def test_mvn_out_overlaps_mean(bitexact):
+    rng = rp.Rng("x256++", bitexact=bitexact)
+    rng.seed(123)
+    ref = rng.duplicate()
+    out = np.empty((35, 3))
+    out[0] = [0.5, -2, 1.25]
+    sigma = np.array([[2, 0.25, 0], [0.25, 1, -0.5], [0, -0.5, 2]])
+    expected = ref.mvn(len(out), sigma, mu=out[0].copy())
+    assert rng.mvn(Sigma=sigma, mu=out[0], out=out) is out
+    np.testing.assert_array_equal(out.view(np.uint64), expected.view(np.uint64))
+    assert rng.raw(8) == ref.raw(8)
+
+
+def test_mvn_unaligned_output():
+    rng = rp.Rng("x256++", bitexact=True)
+    rng.seed(123)
+    ref = rng.duplicate()
+    storage = bytearray(1 + 8*7*2)
+    out = np.ndarray((7, 2), dtype=np.float64, buffer=storage, offset=1)
+    assert not out.flags.aligned
+    sigma = [[2, 0.25], [0.25, 1]]
+    assert rng.mvn(Sigma=sigma, out=out) is out
+    np.testing.assert_array_equal(out.view(np.uint64), ref.mvn(7, sigma).view(np.uint64))

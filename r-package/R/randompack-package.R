@@ -11,6 +11,10 @@
 #'   x <- rng$normal(100, mu=1, sigma=2)    # Generate 100 N(1,2) variates
 #' }
 #'
+#' For bit-for-bit agreement across platforms, use \code{randompack_rng(bitexact = TRUE)}
+#' and seed the generator with \code{rng$seed(seed)}. Use the same engine, seed,
+#' generator options, distribution parameters, and sequence of call sizes.
+#'
 #' @section Available Engines:
 #' Among the supported underlying random number generators (engines) are
 #' xoshiro256++, xoshiro256**, PCG64 DXSM, sfc64, Philox-4x64, and ChaCha20.

@@ -7,7 +7,8 @@ import platform
 import random
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import partial
 from typing import Callable, List
 
 import numpy as np
@@ -27,7 +28,8 @@ import randompack as rp
 class Dist:
   name: str
   np_fn: Callable[[np.random.Generator, int], np.ndarray]
-  rp_fn: Callable[[rp.Rng, int], np.ndarray]
+  rp_fn: Callable[..., np.ndarray]
+  rp_params: dict[str, float] = field(default_factory=dict)
 
 
 def compute_reps(chunk: int) -> int:
@@ -52,7 +54,7 @@ def time_dist(fn: Callable[[], np.ndarray], chunk: int,
   return 1e9 * (t - t0) / total_vals
 
 
-def make_dists() -> List[Dist]:
+def make_dists(rp_rng: rp.Rng) -> List[Dist]:
   def np_u01(rng: np.random.Generator, n: int) -> np.ndarray:
     return rng.random(n)
 
@@ -110,79 +112,25 @@ def make_dists() -> List[Dist]:
   def np_weibull_3_4(rng: np.random.Generator, n: int) -> np.ndarray:
     return 4.0*rng.weibull(3.0, n)
 
-  def rp_u01(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.unif(size=n)
-
-  def rp_unif_2_5(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.unif(size=n, a=2, b=5)
-
-  def rp_norm(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.normal(size=n)
-
-  def rp_normal_2_3(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.normal(size=n, mu=2, sigma=3)
-
-  def rp_exp_1(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.exp(size=n, scale=1)
-
-  def rp_exp_2(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.exp(size=n, scale=2)
-
-  def rp_logn_0_1(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.lognormal(size=n, mu=0, sigma=1)
-
-  def rp_skew_normal_0_1_5(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.skew_normal(size=n, mu=0, sigma=1, alpha=5)
-
-  def rp_gumbel_0_1(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.gumbel(size=n, mu=0, beta=1)
-
-  def rp_pareto_1_2(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.pareto(size=n, xm=1, alpha=2)
-
-  def rp_gamma_2_3(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.gamma(size=n, shape=2, scale=3)
-
-  def rp_chi2_5(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.chi2(size=n, nu=5)
-
-  def rp_beta_2_5(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.beta(size=n, a=2, b=5)
-
-  def rp_t_10(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.t(size=n, nu=10)
-
-  def rp_f_5_10(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.f(size=n, nu1=5, nu2=10)
-
-  def rp_gamma_0_5_2(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.gamma(size=n, shape=0.5, scale=2)
-
-  def rp_weibull_2_3(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.weibull(size=n, shape=2, scale=3)
-
-  def rp_weibull_3_4(rng: rp.Rng, n: int) -> np.ndarray:
-    return rng.weibull(size=n, shape=3, scale=4)
-
   return [
-    Dist("unif(0,1)", np_u01, rp_u01),
-    Dist("unif(2,5)", np_unif_2_5, rp_unif_2_5),
-    Dist("std.normal", np_norm, rp_norm),
-    Dist("normal(2,3)", np_normal_2_3, rp_normal_2_3),
-    Dist("std.exp", np_exp_1, rp_exp_1),
-    Dist("exp(2)", np_exp_2, rp_exp_2),
-    Dist("lognormal(0,1)", np_logn_0_1, rp_logn_0_1),
-    Dist("skew-normal(0,1,5)", sp_skew_normal_0_1_5, rp_skew_normal_0_1_5),
-    Dist("gumbel(0,1)", np_gumbel_0_1, rp_gumbel_0_1),
-    Dist("pareto(1,2)", np_pareto_1_2, rp_pareto_1_2),
-    Dist("gamma(2,3)", np_gamma_2_3, rp_gamma_2_3),
-    Dist("gamma(0.5,2)", np_gamma_0_5_2, rp_gamma_0_5_2),
-    Dist("beta(2,5)", np_beta_2_5, rp_beta_2_5),
-    Dist("chi2(5)", np_chi2_5, rp_chi2_5),
-    Dist("t(10)", np_t_10, rp_t_10),
-    Dist("F(5,10)", np_f_5_10, rp_f_5_10),
-    Dist("weibull(2,3)", np_weibull_2_3, rp_weibull_2_3),
-    Dist("weibull(3,4)", np_weibull_3_4, rp_weibull_3_4),
+    Dist("unif(0,1)", np_u01, rp_rng.unif),
+    Dist("unif(2,5)", np_unif_2_5, rp_rng.unif, dict(a=2, b=5)),
+    Dist("std.normal", np_norm, rp_rng.normal),
+    Dist("normal(2,3)", np_normal_2_3, rp_rng.normal, dict(mu=2, sigma=3)),
+    Dist("std.exp", np_exp_1, rp_rng.exp, dict(scale=1)),
+    Dist("exp(2)", np_exp_2, rp_rng.exp, dict(scale=2)),
+    Dist("lognormal(0,1)", np_logn_0_1, rp_rng.lognormal, dict(mu=0, sigma=1)),
+    Dist("skew-normal(0,1,5)", sp_skew_normal_0_1_5, rp_rng.skew_normal, dict(mu=0, sigma=1, alpha=5)),
+    Dist("gumbel(0,1)", np_gumbel_0_1, rp_rng.gumbel, dict(mu=0, beta=1)),
+    Dist("pareto(1,2)", np_pareto_1_2, rp_rng.pareto, dict(xm=1, alpha=2)),
+    Dist("gamma(2,3)", np_gamma_2_3, rp_rng.gamma, dict(shape=2, scale=3)),
+    Dist("gamma(0.5,2)", np_gamma_0_5_2, rp_rng.gamma, dict(shape=0.5, scale=2)),
+    Dist("beta(2,5)", np_beta_2_5, rp_rng.beta, dict(a=2, b=5)),
+    Dist("chi2(5)", np_chi2_5, rp_rng.chi2, dict(nu=5)),
+    Dist("t(10)", np_t_10, rp_rng.t, dict(nu=10)),
+    Dist("F(5,10)", np_f_5_10, rp_rng.f, dict(nu1=5, nu2=10)),
+    Dist("weibull(2,3)", np_weibull_2_3, rp_rng.weibull, dict(shape=2, scale=3)),
+    Dist("weibull(3,4)", np_weibull_3_4, rp_rng.weibull, dict(shape=3, scale=4)),
   ]
 
 
@@ -195,8 +143,10 @@ def main() -> None:
                       help="benchmark time per case (seconds)")
   parser.add_argument("-c", type=int, default=4096, dest="chunk",
                       help="chunk size (values per call)")
+  parser.add_argument("-o", action="store_true", dest="out",
+                      help="fill a preallocated Randompack array with out=")
   parser.add_argument("-b", action="store_true", dest="bitexact",
-                      help="use bitexact log/exp in randompack")
+                      help="use Randompack's bit-exact mode")
   parser.add_argument("-s", type=int, default=None, dest="seed",
                       help="fixed seed (default random seed per case)")
   args = parser.parse_args()
@@ -207,27 +157,32 @@ def main() -> None:
 
   np_rng = np.random.default_rng()
   rp_rng = rp.Rng(engine, bitexact=args.bitexact)
+  rp_output = {"out": np.empty(chunk, dtype=np.float64)} if args.out else {"size": chunk}
+  warm_rp = partial(rp_rng.unif, **rp_output)
 
   t0 = time.perf_counter()
   while time.perf_counter() - t0 < 0.1:
-    rp_rng.unif(size=chunk)
+    warm_rp()
     np_rng.random(chunk)
   warm = time.perf_counter() - t0
 
   print(f"Platform:  {platform.platform()}")
   print(f"Engine:    {engine}")
+  if args.out:
+    print("Output:    Randompack reuses a preallocated array, NumPy/SciPy allocate")
   print(f"Warmup:    {warm:.3f} s")
   print(f"Time/case: {bench_time:.3f} s\n")
 
   print(f"{'DISTRIBUTION':<18} {'NUMPY/SCIPY':>10} {'RANDOMPACK':>11} {'FACTOR':>7}")
-  for d in make_dists():
+  for d in make_dists(rp_rng):
     case_seed = args.seed
     if case_seed is None:
       case_seed = random.randint(0, 2**31 - 1)
     np_rng = np.random.default_rng(case_seed)
     rp_rng.seed(case_seed)
     np_ns = time_dist(lambda: d.np_fn(np_rng, chunk), chunk, bench_time)
-    rp_ns = time_dist(lambda: d.rp_fn(rp_rng, chunk), chunk, bench_time)
+    rp_draw = partial(d.rp_fn, **d.rp_params, **rp_output)
+    rp_ns = time_dist(rp_draw, chunk, bench_time)
     factor = np_ns / rp_ns if rp_ns > 0 else float("nan")
     print(f"{d.name:<18} {np_ns:10.2f} {rp_ns:11.2f} {factor:7.2f}")
 

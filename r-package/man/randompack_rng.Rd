@@ -2,6 +2,7 @@
 % Please edit documentation in R/rng.R
 \name{randompack_rng}
 \alias{randompack_rng}
+\alias{mvn}
 \title{Create and Use Random Number Generators}
 \usage{
 randompack_rng(engine = "x256++simd", bitexact = FALSE, full_mantissa = FALSE)
@@ -9,7 +10,8 @@ randompack_rng(engine = "x256++simd", bitexact = FALSE, full_mantissa = FALSE)
 \arguments{
 \item{engine}{RNG engine}
 
-\item{bitexact}{Logical; set TRUE to make samples bit-identical across platforms}
+\item{bitexact}{Set to \code{TRUE} for bit-for-bit agreement across platforms
+for all supported distributions.}
 
 \item{full_mantissa}{Logical; set TRUE to use full mantissas for floating draws}
 }
@@ -51,8 +53,8 @@ generation across different processes or threads.
 \section{Continuous distributions}{
 
 The RNG object provides methods for generating random variates from common
-continuous probability distributions. All methods return a numeric vector
-of length \code{len}.
+continuous probability distributions. The univariate methods return a
+numeric vector of length \code{len}.
 
 \describe{
 \item{\code{rng$unif(len)}}{Uniform variates on [0,1).}
@@ -86,9 +88,16 @@ and scale \code{beta} (defaults 0 and 1).}
 \code{xm} and shape \code{alpha}.}
 \item{\code{rng$weibull(len, shape, scale)}}{Weibull variates with given shape
 and scale (default 1).}
-\item{\code{rng$mvn(n, Sigma, mu = NULL)}}{Multivariate normal variates as an
-\code{n} by \code{d} matrix, where \code{d} is the dimension of
-\code{Sigma}.}
+\item{\code{rng$mvn(n, Sigma, mu = NULL)}}{Returns an \code{n} by \code{d} matrix
+with one multivariate normal draw per row. Supply a symmetric positive
+semidefinite \code{d} by \code{d} covariance matrix \code{Sigma} and an optional mean
+vector \code{mu} of length \code{d} (zero by default). The covariance entries
+must be finite and the two triangles must agree exactly.
+For bit-exact draws, create the generator with
+\code{randompack_rng(bitexact = TRUE)} and seed it with \code{rng$seed(123)}
+before sampling. To reproduce the rows, use the same engine, seed,
+generator options, and sequence of calls, including \code{n}, \code{Sigma},
+and \code{mu}.}
 }
 }
 
@@ -126,9 +135,9 @@ Jump an xor-family or \verb{ranlux++} engine ahead by \eqn{2^p} steps. The
 \code{p = 128} and \code{p = 192}.
 }
 \item{\code{rng$advance(delta)}}{
-Advance the \code{pcg64} engine by an arbitrary 128-bit delta. \code{delta} may
-be a scalar, interpreted as \code{[delta, 0]}, or have length up to 4; shorter
-vectors are zero-padded.
+Advance the \code{pcg64} engine by an arbitrary 128-bit delta. \code{delta} may be
+a scalar, interpreted as \verb{[delta, 0]}, or a vector of up to 4 32-bit
+words; shorter vectors are zero-padded.
 }
 \item{\code{rng$duplicate()}}{Duplicate the RNG, preserving its state.}
 \item{\code{rng$serialize()}}{Serialize the current RNG state as a raw vector.}
@@ -175,8 +184,12 @@ x <- rng$normal(100, 1, 2)              # N(1,2)
 x <- rng$skew_normal(100, mu=0, sigma=1, alpha=2)
 x <- rng$lognormal(5)
 x <- rng$beta(5, a=2, b=3)
-Sigma <- diag(2)
-x <- rng$mvn(10, Sigma, mu=c(1,2))
+
+# Bit-exact multivariate normal draws
+rng_exact <- randompack_rng("x256++simd", bitexact = TRUE)
+rng_exact$seed(123)
+Sigma <- matrix(c(1, 0.2, 0.2, 2), 2, 2)
+x <- rng_exact$mvn(10, Sigma, mu = c(1, 2))
 
 # Discrete distributions
 x <- rng$int(5, min=1, max=10)

@@ -7,7 +7,9 @@ from libc.stdint cimport uint8_t, uint32_t, uint64_t
 
 from cpython.bytearray cimport PyByteArray_AsString
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_GET_SIZE
+from cpython.long cimport PyLong_CheckExact
 from cpython.pycapsule cimport PyCapsule_New
+from cpython.pyport cimport PY_SSIZE_T_MAX
 
 U32_MAX = (1 << 32) - 1
 U64_MAX = (1 << 64) - 1
@@ -15,6 +17,9 @@ U128_MAX = (1 << 128) - 1
 DTYPE_F32 = np.dtype(np.float32)
 DTYPE_F64 = np.dtype(np.float64)
 RNG_CAPSULE_NAME = "randompack.randompack_rng"
+
+if tuple(map(int, randompack_version().split(b"."))) < (0, 1, 12):
+    raise ImportError("randompack requires C library 0.1.12 or later")
 
 cdef extern from "randompack_python_api_internal.h":
     ctypedef struct randompack_python_api
@@ -38,7 +43,7 @@ from ._core cimport (
     randompack_t, randompack_f,
     randompack_gumbel, randompack_pareto,
     randompack_weibull, randompack_skew_normal,
-    randompack_mvn,
+    randompack_mvn, randompack_check_covariance,
     randompack_u01f, randompack_normf,
     randompack_uniff, randompack_normalf,
     randompack_lognormalf, randompack_expf,
@@ -76,9 +81,9 @@ cdef inline void _out_check(randompack_rng *rng, object out, object dtype, objec
         return
     if not isinstance(out, np.ndarray):
         raise TypeError("out must be a numpy array")
-    if not out.flags["C_CONTIGUOUS"]:
+    if not np.PyArray_IS_C_CONTIGUOUS(<np.ndarray>out):
         raise ValueError("out must be contiguous")
-    if not out.flags["WRITEABLE"]:
+    if not np.PyArray_ISWRITEABLE(<np.ndarray>out):
         raise ValueError("out must be writable")
 
 cdef inline np.ndarray _prep_out_float(randompack_rng *rng, object out, object dtype,
@@ -86,22 +91,29 @@ cdef inline np.ndarray _prep_out_float(randompack_rng *rng, object out, object d
                                        bint *is_f64):
     cdef np.ndarray arr
     cdef object dt
+    cdef np.npy_intp length
+    cdef int typenum
     _out_check(rng, out, dtype, size)
     if out is None:
-        dt = DTYPE_F64 if dtype is None else np.dtype(dtype)
-        if dt != DTYPE_F32 and dt != DTYPE_F64:
-            raise TypeError("dtype must be float32 or float64")
         if size is None:
-            arr = np.empty(1, dtype=dt)
+            size = 1
+        if dtype is None and PyLong_CheckExact(size) and 0 <= size <= PY_SSIZE_T_MAX:
+            length = size
+            arr = np.PyArray_SimpleNew(1, &length, np.NPY_FLOAT64)
         else:
+            dt = DTYPE_F64 if dtype is None else np.dtype(dtype)
+            if dt != DTYPE_F32 and dt != DTYPE_F64:
+                raise TypeError("dtype must be float32 or float64")
             arr = np.empty(size, dtype=dt)
     else:
         arr = out
-        if arr.dtype != DTYPE_F32 and arr.dtype != DTYPE_F64:
+        typenum = np.PyArray_TYPE(arr)
+        if (typenum not in (np.NPY_FLOAT32, np.NPY_FLOAT64)
+                or not np.PyArray_ISNOTSWAPPED(arr)):
             raise TypeError("out must be float32 or float64")
     ptr[0] = <void *>np.PyArray_DATA(arr)
     n_elem[0] = <size_t>np.PyArray_SIZE(arr)
-    is_f64[0] = arr.dtype == DTYPE_F64
+    is_f64[0] = np.PyArray_TYPE(arr) == np.NPY_FLOAT64
     return arr
 
 cdef inline np.ndarray _prep_out_int(randompack_rng *rng, object out, object dtype,
@@ -143,7 +155,9 @@ cdef class Rng:
         a default engine is selected. Available engines can be listed
         using `engines()`.
     bitexact : bool, optional
-        If True, use bitexact log/exp for distributions that rely on them.
+        If True, draws from all supported distributions agree bit for bit across
+        platforms for the same engine, seed, generator options, and sequence of
+        calls. The default is False.
 
     Notes
     -----
@@ -154,12 +168,13 @@ cdef class Rng:
     --------
     >>> import randompack
     >>> rng = randompack.Rng()
-    >>> rng.unif(3)
+    >>> u = rng.unif(3)
 
     >>> rng2 = randompack.Rng(engine="philox")
     >>> rng2.seed(123)
-    >>> rng2.normal(3)
-    >>> rng3 = randompack.Rng(engine="pcg64", bitexact=True)  # make samples bit-identical across platforms (x==y true)
+    >>> x = rng2.normal(3)
+    >>> rng3 = randompack.Rng(engine="pcg64", bitexact=True)  # use bit-exact mode
+    >>> rng3.seed(123)
     >>> rng4 = randompack.Rng(full_mantissa=True)             # use 53-bit mantissas for doubles
     """
 
@@ -1481,25 +1496,21 @@ cdef class Rng:
     def mvn(self, size=None, Sigma=None, mu=None, out=None):
         """Draw samples from a multivariate normal distribution.
 
-        `Sigma` must be a symmetric positive semidefinite d by d covariance matrix given
-        as a 2D NumPy array. If `mu` is provided, it must have length d; otherwise a zero
-        mean is used. If `out` is provided, it must be a contiguous, writeable float64
-        2D array with d columns, and its number of rows determines the number of samples to
-        generate; otherwise `size` samples are generated. If `out` is provided `size` must
-        be None. The output is a 2D float64 NumPy array with the generated samples stored in
-        its rows.
+        Each row of the returned C-contiguous float64 array is one sample.
 
         Parameters
         ----------
         size : int, optional
-            Number of draws. Cannot be given together with `out`. If `size` is None,
-            a single-row array is returned.
+            Number of draws. Cannot be given together with `out`. If both are
+            omitted, a single-row array is returned.
         Sigma : array_like
-            Covariance matrix. Must be square.
+            Positive semidefinite covariance matrix of shape `(d, d)`. Entries
+            must be finite and the two triangles must agree exactly.
         mu : array_like, optional
-            Mean vector of length `d`.
+            Mean vector of length `d`. The default is the zero vector.
         out : numpy.ndarray, optional
-            Output array. Must be contiguous, writeable, float64, and of shape `(n, d)`.
+            Writable C-contiguous float64 array of shape `(n, d)`. When supplied,
+            it determines the number of samples and is returned by this method.
 
         Returns
         -------
@@ -1512,12 +1523,20 @@ cdef class Rng:
         covariance matrix. Positive semidefinite, rank-deficient covariance matrices are
         supported via pivoted Cholesky factorization.
 
+        For bit-for-bit agreement across platforms, create the generator with
+        ``randompack.Rng(bitexact=True)`` and seed it with ``rng.seed(seed)``.
+        Use the same engine, seed, generator options, mean, covariance, and
+        sequence of calls, including the number of rows per call. The draw order
+        matches R, Julia, and the default Fortran layout (C layout ``'N'``).
+
         Examples
         --------
         >>> import numpy as np, randompack
-        >>> rng = randompack.Rng()
+        >>> rng = randompack.Rng("x256++simd", bitexact=True)
+        >>> rng.seed(123)
         >>> Sigma = np.array([[1.0, 0.3], [0.3, 2.0]])
-        >>> rng.mvn(5, Sigma)
+        >>> rng.mvn(5, Sigma).shape
+        (5, 2)
         >>> x = rng.mvn(100, Sigma, mu=[1.0, 2.0])
 
         See Also
@@ -1525,35 +1544,39 @@ cdef class Rng:
         normal
 
         """
-        cdef np.ndarray arr
+        cdef np.ndarray arr, samples
         cdef np.ndarray Sig_arr
         cdef np.ndarray mu_arr
         cdef int d, ldX
         cdef size_t n
         cdef double *mu_ptr
         cdef double *Sig_ptr
+        cdef const char *cov_error
         cdef double *X_ptr
-        cdef char transp = b'T'[0]
+        cdef char transp = b'R'[0]
         cdef bint ok
         _out_check(self.ptr, out, None, size)
-        if out is not None and size is not None:
-            raise ValueError("size must be None when out is provided")
         if Sigma is None:
             raise TypeError("Sigma must be provided")
-        Sig_arr = np.asarray(Sigma, dtype=np.float64)
+        Sig_arr = np.require(Sigma, dtype=np.float64, requirements=["F", "A", "E"])
         if Sig_arr.ndim != 2 or Sig_arr.shape[0] != Sig_arr.shape[1]:
             raise ValueError("Sigma must be a square 2D array")
-        if not Sig_arr.flags["C_CONTIGUOUS"]:
-            Sig_arr = np.ascontiguousarray(Sig_arr)
+        if Sig_arr.shape[0] > INT_MAX:
+            raise OverflowError("Sigma dimension exceeds the C matrix limit")
         d = <int>Sig_arr.shape[0]
+        Sig_ptr = <double *>np.PyArray_DATA(Sig_arr)
+        with nogil:
+            cov_error = randompack_check_covariance(Sig_ptr, d, False)
+        if cov_error != NULL:
+            raise ValueError((<bytes>cov_error).decode())
         if mu is None:
             mu_ptr = <double *>NULL
         else:
-            mu_arr = np.asarray(mu, dtype=np.float64)
+            mu_arr = np.require(mu, dtype=np.float64, requirements=["C", "A", "E"])
             if mu_arr.ndim != 1 or mu_arr.shape[0] != d:
                 raise ValueError("mu must have length d")
-            if not mu_arr.flags["C_CONTIGUOUS"]:
-                mu_arr = np.ascontiguousarray(mu_arr)
+            if out is not None and np.may_share_memory(mu_arr, out):
+                mu_arr = mu_arr.copy()
             mu_ptr = <double *>np.PyArray_DATA(mu_arr)
         if out is None:
             if size is None:
@@ -1564,9 +1587,7 @@ cdef class Rng:
                 if size < 0:
                     raise ValueError("size must be nonnegative")
                 n = <size_t>size
-            arr = np.empty((<int>n, d), dtype=np.float64)
         else:
-            _out_check(self.ptr, out, None, size)
             arr = out
             if arr.dtype != np.dtype(np.float64):
                 raise TypeError("out must be float64")
@@ -1575,14 +1596,27 @@ cdef class Rng:
             n = <size_t>arr.shape[0]
             if arr.shape[1] != d:
                 raise ValueError("out shape does not match Sigma")
+        if n > INT_MAX:
+            raise OverflowError("number of samples exceeds the C matrix limit")
+        if out is None:
+            arr = np.empty((n, d), dtype=np.float64)
+        samples = arr
         ldX = d
-        Sig_ptr = <double *>np.PyArray_DATA(Sig_arr)
-        X_ptr = <double *>np.PyArray_DATA(arr)
+        if arr.flags.f_contiguous:
+            # With a single row or column the two storage orders coincide.
+            transp = b'N'[0]
+            ldX = max(1, <int>n)
+        if not arr.flags.aligned:
+            samples = np.empty((n, d), dtype=np.float64,
+                               order="F" if transp == b'N'[0] else "C")
+        X_ptr = <double *>np.PyArray_DATA(samples)
         with nogil:
             ok = randompack_mvn(&transp, mu_ptr, Sig_ptr, d, n, X_ptr, ldX,
                                 <double *>NULL, self.ptr)
         if not ok:
             _raise_last_error(self.ptr)
+        if samples is not arr:
+            np.copyto(arr, samples)
         return arr
 
     def int(self, a=None, b=None, *, size=None, out=None, dtype=None):

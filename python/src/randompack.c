@@ -55,6 +55,10 @@ static rng_entry rng_table[] = {  // x256++simd is default
 
 //=============================== CREATION AND SETUP ===============================
 
+const char *randompack_version(void) {
+  return RANDOMPACK_VERSION;
+}
+
 randompack_rng *randompack_create(const char *engine) {
   randompack_rng *rng;
   // Create engine
@@ -635,7 +639,6 @@ bool randompack_u01(double x[], size_t len, randompack_rng *rng) {
 
 bool randompack_unif(double x[], size_t len, double a, double b,
   randompack_rng *rng) {
-  double w;
   if (!rng) return false;
   if (!x || a >= b) {
     rng->last_error = "invalid arguments to randompack_unif";
@@ -646,10 +649,12 @@ bool randompack_unif(double x[], size_t len, double a, double b,
     rand_dble(x, len, rng); // x in [0,1)
     return true;
   }
-#if defined(FP_FAST_FMA) // guarantee output <= b when input < 1
-  w = nextafter(b - a, 0.0);
-#else 
-  w = b - a;
+  double w = b - a;
+  // Keep the width adjustment consistent across bit-exact builds.
+#if defined(FP_FAST_FMA)
+  w = nextafter(w, 0);
+#else
+  if (rng->bitexact) w = nextafter(w, 0);
 #endif
   if (!rng->bitexact && !rng->usefullmantissa) {
 #if defined(BUILD_AVX512)
@@ -830,13 +835,33 @@ bool randompack_skew_normal(double x[], size_t len, double mu, double sigma,
 
 //============================== MULTIVARIATE NORMAL ==============================
 
+const char *randompack_check_covariance(const double Sig[], int d, bool lower_only) {
+  if (!Sig || d <= 0) return "Sigma must be a non-empty square matrix";
+  bool symmetric = true;
+  for (int j = 0; j < d; j++) {
+    const double *col = Sig + (size_t)j*d;
+    if (!isfinite(col[j])) return "Sigma must be finite";
+    for (int i = j + 1; i < d; i++) {
+      if (!isfinite(col[i])) return "Sigma must be finite";
+      if (!lower_only) {
+        double upper = Sig[(size_t)i*d + j];
+        if (!isfinite(upper)) return "Sigma must be finite";
+        if (col[i] != upper) symmetric = false;
+      }
+    }
+  }
+  return symmetric ? 0 : "Sigma must be symmetric";
+}
+
 bool randompack_mvn(char *transp, double mu[], double Sig[], int d, size_t n, double X[],
                     int ldX, double L[], randompack_rng *rng) {
   if (!rng) return false;
   if (!Sig && !L)
     rng->last_error = "randompack mvn: either Sig or L must be specified";
-  else if (!transp || (transp[0] != 'N' && transp[0] != 'T'))
-    rng->last_error = "randompack mvn: transp must begin with 'N' or 'T'";
+  else if (!transp || (*transp != 'N' && *transp != 'T' && *transp != 'R'))
+    rng->last_error = "randompack mvn: transp must begin with 'N', 'T' or 'R'";
+  else if (*transp == 'R' && n > INT_MAX)
+    rng->last_error = "randompack mvn: row-major sample count exceeds INT_MAX";
   else if ((!X && n > 0) || d <= 0 || (ldX <= 0 && X))
     rng->last_error = "randompack mvn: invalid arguments";
   else if (X && n > 0 && (size_t)ldX <

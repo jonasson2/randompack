@@ -11,6 +11,11 @@ random variates:
     >>> rng = randompack.Rng("pcg64")        # Specify engine
     >>> x = rng.normal(100, mu=1, sigma=2)   # 100 N(1,2) variates
 
+For bit-for-bit agreement across platforms, use `Rng(bitexact=True)` and
+seed the generator with `rng.seed(seed)`. Use the same engine, seed, options,
+distribution parameters, and sequence of calls, including the number of draws
+per call.
+
 Available Engines
 -----------------
 Supported engines include xoshiro256++, xoshiro256**, PCG64 DXSM,

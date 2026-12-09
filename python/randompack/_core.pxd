@@ -2,6 +2,7 @@ from libc.stddef cimport size_t
 from libc.stdint cimport uint8_t, uint32_t, uint64_t
 
 cdef extern from "randompack.h":
+    const char *randompack_version()
     ctypedef struct randompack_rng
 
     randompack_rng *randompack_create(const char *engine)
@@ -58,6 +59,7 @@ cdef extern from "randompack.h":
                             randompack_rng *rng) nogil
     bint randompack_skew_normal(double *x, size_t n, double mu, double sigma,
                                 double alpha, randompack_rng *rng) nogil
+    const char *randompack_check_covariance(const double *Sig, int d, bint lower_only) nogil
     bint randompack_mvn(char *transp, double *mu, double *Sig, int d, size_t n,
                         double *X, int ldX, double *L,
                         randompack_rng *rng) nogil

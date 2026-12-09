@@ -47,6 +47,8 @@ static inline char *randompack_R_last_error(randompack_rng *rng) {
   return last_error(rng);
 }
 
+// For bit-exact draws, create rng with randompack_rng(bitexact = TRUE), seed it
+// in R, and pass rng$ptr to randompack_rng_from_R to obtain the C generator.
 static inline bool randompack_R_mvn(char *transp, double mu[], double Sig[], int d,
                                     size_t len, double X[], int ldx, double L[],
                                     randompack_rng *rng) {

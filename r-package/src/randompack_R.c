@@ -684,6 +684,14 @@ SEXP randompack_raw_R(SEXP ext, SEXP n_){
 }
 
 // ---------- multivariate ----------
+SEXP randompack_check_covariance_R(SEXP sigma) {
+  if (TYPEOF(sigma) != REALSXP || !Rf_isMatrix(sigma) ||
+      Rf_nrows(sigma) != Rf_ncols(sigma))
+    Rf_error("Sigma must be a square double matrix");
+  const char *msg = randompack_check_covariance(REAL(sigma), Rf_nrows(sigma), false);
+  return msg ? Rf_mkString(msg) : R_NilValue;
+}
+
 SEXP randompack_mvn_R(SEXP ext, SEXP n_, SEXP Sig_, SEXP mu_){
   randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");

@@ -1,0 +1,6 @@
+^src/.*\.o$
+^src/.*\.so$
+^src/\.DS_Store$
+^cran-comments\.md$
+^README\.Rmd$
+^README\.html$

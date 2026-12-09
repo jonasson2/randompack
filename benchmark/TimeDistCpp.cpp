@@ -83,7 +83,7 @@ static void print_help()
   std::printf("  -t seconds    Benchmark time per distribution (default 0.2)\n");
   std::printf("  -c chunk      Chunk size (default 4096)\n");
   std::printf("  -s seed       Fixed RNG seed (default random seed per case)\n");
-  std::printf("  -b            Use bitexact log/exp implementations\n");
+  std::printf("  -b            Use Randompack's bit-exact mode\n");
 }
 
 int main(int argc, char **argv)

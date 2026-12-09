@@ -9,6 +9,7 @@
 .Rlib
 /.r-lib/
 .R*
+!/r-package/.Rbuildignore
 !.readthedocs.yaml
 r-package/docs/
 .Rproj.user

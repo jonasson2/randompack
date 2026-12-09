@@ -3,22 +3,23 @@
 # -----------------------------------------------------------------------------
 
 """
-    rng_create()
+    rng_create(; bitexact=false, full_mantissa=false)
     rng_create(engine; bitexact=false, full_mantissa=false)
 
-Create a new RNG using the selected engine. The default engine is `x256++simd`. The
-`engine` argument is a string naming the RNG engine to use. Call `Randompack.engines()` to
-list available engine names. If `bitexact` is true, the RNG uses bitexact log/exp for
-distributions that rely on them. If `full_mantissa` is true, uniform floating draws use
-53-bit mantissas for `Float64` and 24-bit mantissas for `Float32`.
+Create a new RNG using the selected engine. The default engine is `x256++simd`.
+Use `Randompack.engines()` to list available engine names.
 
-Use `Randompack.engines()` to list available names.
+With `bitexact=true`, draws from all supported distributions agree bit for bit
+across platforms. Use the same engine, seed, generator options, and sequence
+of calls, including the number of draws per call. With `full_mantissa=true`,
+uniform floating-point draws use 53-bit mantissas for `Float64` and 24-bit
+mantissas for `Float32`.
 
 # Examples
 ```julia
 rng = rng_create()
 rng = rng_create("pcg64")
-rng = rng_create("pcg64"; bitexact=true)  # make samples bit-identical across platforms (x==y true)
+rng = rng_create("pcg64"; bitexact=true)
 rng = rng_create("pcg64"; full_mantissa=true)
 ```
 

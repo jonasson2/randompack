@@ -31,16 +31,18 @@ function _choose_libpath()::String
   if isfile(devlib)
     return devlib
   end
-  try
-    Base.require(@__MODULE__, :Randompack_jll)
-    jll = getfield(@__MODULE__, :Randompack_jll)
-    return getfield(jll, :librandompack_path)
-  catch
-  end
-  return "librandompack"
+  jll = Base.require(@__MODULE__, :Randompack_jll)
+  return jll.librandompack_path
 end
 
 function __init__()
-  _libpath[] = _choose_libpath()
-  _libhandle[] = Libdl.dlopen(_libpath[], _dlopen_flags())
+  path = _choose_libpath()
+  handle = Libdl.dlopen(path, _dlopen_flags())
+  version = Libdl.dlsym_e(handle, :randompack_version)
+  if version == C_NULL || VersionNumber(unsafe_string(ccall(version, Cstring, ()))) < v"0.1.12"
+    Libdl.dlclose(handle)
+    error("Randompack requires C library 0.1.12 or later; please update $path")
+  end
+  _libpath[] = path
+  _libhandle[] = handle
 end

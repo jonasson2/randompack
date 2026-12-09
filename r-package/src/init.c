@@ -34,6 +34,7 @@ SEXP randompack_t_R(SEXP ptr, SEXP n, SEXP nu);
 SEXP randompack_f_R(SEXP ptr, SEXP n, SEXP nu1, SEXP nu2);
 SEXP randompack_weibull_R(SEXP ptr, SEXP n, SEXP shape, SEXP scale);
 SEXP randompack_mvn_R(SEXP ptr, SEXP n, SEXP Sig, SEXP mu);
+SEXP randompack_check_covariance_R(SEXP sigma);
 SEXP randompack_int_R(SEXP ptr, SEXP n, SEXP min, SEXP max);
 SEXP randompack_perm_R(SEXP ptr, SEXP n);
 SEXP randompack_sample_R(SEXP ptr, SEXP n, SEXP k);
@@ -73,6 +74,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"randompack_f_R",           (DL_FUNC)&randompack_f_R,           4},
   {"randompack_weibull_R",     (DL_FUNC)&randompack_weibull_R,     4},
   {"randompack_mvn_R",         (DL_FUNC)&randompack_mvn_R,         4},
+  {"randompack_check_covariance_R", (DL_FUNC)&randompack_check_covariance_R, 1},
   {"randompack_int_R",         (DL_FUNC)&randompack_int_R,         4},
   {"randompack_perm_R",        (DL_FUNC)&randompack_perm_R,        2},
   {"randompack_sample_R",      (DL_FUNC)&randompack_sample_R,      3},

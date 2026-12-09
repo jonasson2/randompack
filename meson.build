@@ -1,6 +1,6 @@
 project('randompack', 'c',
   meson_version: '>=1.3.0',
-  version: '0.1.11',
+  version: '0.1.12',
   default_options: [
     'c_std=c11',
     'cpp_std=c++17',
@@ -44,6 +44,8 @@ elif cc.get_id() in ['clang', 'appleclang']
   fp_args += cc.get_supported_arguments(['-ffp-contract=off'])
 elif cc.get_id() == 'intel-llvm'
   fp_args += cc.get_supported_arguments(['-fp-model=strict'])
+elif cc.get_id() == 'nvidia_hpc'
+  fp_args += ['-Mnofma']
 else
   fp_args += cc.get_supported_arguments(['-ffp-contract=off'])
 endif
@@ -199,12 +201,10 @@ else
 endif
 
 # -------------------------------------------------
-# Accelerate workaround → requires Fortran
+# Accelerate vector math
 # -------------------------------------------------
 
 using_accelerate = (host_system == 'darwin') and (blas_found == 'Accelerate')
-local_dpstrf = using_accelerate or using_builtin_blas
-local_dpstrf_args = local_dpstrf ? ['-DLOCAL_DPSTRF']: []
 accel_vv = using_accelerate and (not using_builtin_blas)
 accel_vv_args = accel_vv ? ['-DUSE_ACCEL_VV']: []
 
@@ -213,7 +213,7 @@ accel_vv_args = accel_vv ? ['-DUSE_ACCEL_VV']: []
 # -------------------------------------------------
 
 build_fortran_requested = get_option('build_fortran_interface')
-need_fortran = local_dpstrf or build_fortran_requested
+need_fortran = using_builtin_blas or build_fortran_requested
 has_fortran = add_languages('fortran', required: need_fortran, native: false)
 build_fortran = has_fortran
 build_fortran_interface = build_fortran and build_fortran_requested

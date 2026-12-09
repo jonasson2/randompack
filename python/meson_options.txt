@@ -16,5 +16,5 @@ option('conda',
 option('external_randompack',
   type: 'boolean',
   value: false,
-  description: 'Build Python extension against an installed randompack library'
+  description: 'Build Python extension against an installed randompack library (0.1.12 or later)'
 )

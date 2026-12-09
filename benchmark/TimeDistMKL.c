@@ -174,7 +174,7 @@ static void print_help(void) {
   printf("  -t seconds    Benchmark time per distribution (default 0.2)\n");
   printf("  -c chunk      Chunk size (default 4096)\n");
   printf("  -s seed       Fixed RNG seed (default random seed per case)\n");
-  printf("  -b            Use bitexact log/exp implementations\n");
+  printf("  -b            Use Randompack's bit-exact mode\n");
 }
 
 static void fill_mkl_u01(void *vctx) {

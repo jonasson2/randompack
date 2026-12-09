@@ -68,7 +68,7 @@ function main()
       println("  engine     RNG engine name (default: x256++simd)")
       println("  -c chunk   number of draws per call (default: 4096)")
       println("  -t sec     time per case in seconds (default: 0.2)")
-      println("  -b         use bitexact log/exp in randompack")
+      println("  -b         use Randompack's bit-exact mode")
       println("  -s seed    fixed seed (default random seed per case)")
       return
     elseif arg == "-c" || arg == "--chunk"

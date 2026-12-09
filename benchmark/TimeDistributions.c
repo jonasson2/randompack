@@ -55,7 +55,7 @@ static void print_help(void) {
   printf("  -c chunk      Chunk size (values per call, default 4096)\n");
   printf("  -s seed       Fixed RNG seed (default random seed per distribution)\n");
   printf("  -d digits     Decimal places for ns output (default 2)\n");
-  printf("  -b            Use bitexact log/exp implementations\n\n");
+  printf("  -b            Use Randompack's bit-exact mode\n\n");
   printf("Engines:\n");
   print_engines();
   printf("\nNotes:\n");

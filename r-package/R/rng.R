@@ -15,7 +15,8 @@ NULL
 #' generation across different processes or threads.
 #'
 #' @param engine RNG engine
-#' @param bitexact Logical; set TRUE to make samples bit-identical across platforms
+#' @param bitexact Set to `TRUE` for bit-for-bit agreement across platforms
+#'   for all supported distributions.
 #' @param full_mantissa Logical; set TRUE to use full mantissas for floating draws
 #'
 #' @return An RNG object with methods for drawing random variates.
@@ -39,8 +40,8 @@ NULL
 #' 
 #' @section Continuous distributions:
 #' The RNG object provides methods for generating random variates from common
-#' continuous probability distributions. All methods return a numeric vector
-#' of length `len`.
+#' continuous probability distributions. The univariate methods return a
+#' numeric vector of length `len`.
 #'
 #' \describe{
 #'   \item{`rng$unif(len)`}{Uniform variates on [0,1).}
@@ -74,9 +75,16 @@ NULL
 #'     `xm` and shape `alpha`.}
 #'   \item{`rng$weibull(len, shape, scale)`}{Weibull variates with given shape
 #'     and scale (default 1).}
-#'   \item{`rng$mvn(n, Sigma, mu = NULL)`}{Multivariate normal variates as an
-#'     `n` by `d` matrix, where `d` is the dimension of
-#'     `Sigma`.}
+#'   \item{`rng$mvn(n, Sigma, mu = NULL)`}{Returns an `n` by `d` matrix
+#'     with one multivariate normal draw per row. Supply a symmetric positive
+#'     semidefinite `d` by `d` covariance matrix `Sigma` and an optional mean
+#'     vector `mu` of length `d` (zero by default). The covariance entries
+#'     must be finite and the two triangles must agree exactly.
+#'     For bit-exact draws, create the generator with
+#'     `randompack_rng(bitexact = TRUE)` and seed it with `rng$seed(123)`
+#'     before sampling. To reproduce the rows, use the same engine, seed,
+#'     generator options, and sequence of calls, including `n`, `Sigma`,
+#'     and `mu`.}
 #' }
 #'
 #' @section Discrete distributions:
@@ -158,8 +166,12 @@ NULL
 #' x <- rng$skew_normal(100, mu=0, sigma=1, alpha=2)
 #' x <- rng$lognormal(5)
 #' x <- rng$beta(5, a=2, b=3)
-#' Sigma <- diag(2)
-#' x <- rng$mvn(10, Sigma, mu=c(1,2))
+#'
+#' # Bit-exact multivariate normal draws
+#' rng_exact <- randompack_rng("x256++simd", bitexact = TRUE)
+#' rng_exact$seed(123)
+#' Sigma <- matrix(c(1, 0.2, 0.2, 2), 2, 2)
+#' x <- rng_exact$mvn(10, Sigma, mu = c(1, 2))
 #'
 #' # Discrete distributions
 #' x <- rng$int(5, min=1, max=10)
@@ -183,6 +195,7 @@ NULL
 #'
 #' @seealso \code{\link{randompack_engines}} to list all available engines
 #'
+#' @aliases mvn
 #' @export
 randompack_rng <- function(engine = "x256++simd", bitexact = FALSE,
                            full_mantissa = FALSE) {

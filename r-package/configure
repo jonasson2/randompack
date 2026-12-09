@@ -1,6 +1,9 @@
 #!/bin/sh
 
 CC_CMD=${CC:-cc}
+if test -n "${R_HOME}"; then
+  CC_CMD=$("${R_HOME}/bin/R" CMD config CC) || exit 1
+fi
 ARCH=$(uname -m 2>/dev/null || echo unknown)
 SIMD_OBJECTS=""
 AVX2_CFLAGS=""
@@ -54,5 +57,10 @@ sed -e "s|@SIMD_OBJECTS@|${SIMD_OBJECTS}|g" \
     -e "s|@AVX512_CFLAGS@|${AVX512_CFLAGS}|g" \
     -e "s|@BUILD_SIMD_DEFINES@|${BUILD_SIMD_DEFINES}|g" \
     src/Makevars.in > src/Makevars
+
+# Keep multiply and add separate in the bit-exact routines compiled by nvc.
+case "$(${CC_CMD} --version 2>/dev/null)" in
+  *"NVIDIA Compilers and Tools"*) echo 'PKG_CFLAGS = -Mnofma' >> src/Makevars ;;
+esac
 
 exit 0

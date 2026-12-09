@@ -443,7 +443,7 @@ static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
                      double X[], int ldX, double L[], randompack_rng *rng) {
   int width = d;
   bool Lalloc = false;
-  bool trans = transp == 'T', lower = true;
+  bool trans = transp != 'N', lower = true;
   size_t matrix_size = (size_t)d*d;
   double *work = 0, *A = 0, *Z = 0;
   int *piv = 0;
@@ -455,10 +455,11 @@ static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
     }
     else laset("Upper", d, d, 0, 0, L, d);
     lacpy("L", d, d, Sig, d, L, d);
-    if (mvn_potrf(d, L, rng->bitexact)) {
+    // Use the same factorization in both modes so the rank and RNG consumption agree.
+    if (rp_ref_dpotrf(d, L, d)) {
       if (!ALLOC(piv, d) || !ALLOC(work, 2*(size_t)d)) goto fail;
       lacpy("L", d, d, Sig, d, L, d);
-      width = mvn_pstrf(d, L, piv, 1e-14, work, rng->bitexact);
+      width = rp_ref_dpstrf(d, L, d, piv, 1e-14, work);
       if (width > 0) {
         if (!ALLOC(A, (size_t)width*d)) goto fail;
         lacpy("L", d, width, L, d, A, d);
@@ -485,7 +486,7 @@ static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
       for (size_t i = 0; i < len; i++) x[i*stride] = value;
     }
   }
-  else if (lower) {
+  else if (lower && transp != 'R') {
     if (trans) {
       for (size_t i = 0; i < len; i++)
         rand_norm(X + i*ldX, d, rng);
@@ -496,10 +497,21 @@ static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
     }
     mvn_trmm(trans, d, len, L, X, ldX, rng->bitexact);
   }
-  else { // Pivoted factor, use workspace for the N(0,1) randoms.
+  else {
     if (len > SIZE_MAX/width || !ALLOC(Z, len*width)) goto fail;
-    rand_norm(Z, len*width, rng);
-    mvn_gemm(trans, d, len, width, L, Z, X, ldX, rng->bitexact);
+    if (lower) {
+      // DGEMM reads both triangles. A reused lower factor can have an unset upper
+      // triangle; factors computed from Sig already have zeros there.
+      if (!Sig && !rng->bitexact) {
+        if (!ALLOC(A, matrix_size)) goto fail;
+        lacpy("L", d, d, L, d, A, d);
+      }
+      for (int j = 0; j < d; j++) rand_norm(Z + (size_t)j*len, len, rng);
+    }
+    else rand_norm(Z, len*width, rng);
+    if (lower && rng->bitexact) rp_ref_dtrmm_rows(d, (int)len, L, Z, X, ldX);
+    else mvn_gemm(transp, d, len, width, A ? A : L, Z, X, ldX, rng->bitexact);
+    FREE(A);
     FREE(Z);
   }
   if (mu && width > 0) {
