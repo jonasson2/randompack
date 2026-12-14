@@ -59,9 +59,18 @@ if external_randompack
   message('Using external randompack library from pkg-config')
 else
 
-if cc.get_id() == 'nvidia_hpc'
-  add_project_arguments('-Mnofma', language: 'c')
+if cc.get_argument_syntax() == 'msvc'
+  fp_args = cc.get_supported_arguments(['/fp:precise'])
+elif cc.get_id() in ['clang', 'appleclang']
+  fp_args = cc.get_supported_arguments(['-ffp-model=precise', '-ffp-contract=off'])
+elif cc.get_id() == 'intel-llvm'
+  fp_args = cc.get_supported_arguments(['-fp-model=strict'])
+elif cc.get_id() == 'nvidia_hpc'
+  fp_args = ['-Mnofma']
+else
+  fp_args = cc.get_supported_arguments(['-ffp-contract=off'])
 endif
+add_project_arguments(fp_args, language: 'c')
 
 host_system = host_machine.system()
 build_avx2 = false

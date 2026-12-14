@@ -37,4 +37,8 @@ sed -e "s|@SIMD_OBJECTS@|${SIMD_OBJECTS}|g" \
     -e "s|@BUILD_SIMD_DEFINES@|${BUILD_SIMD_DEFINES}|g" \
     src/Makevars.in > src/Makevars
 
+if supports_flags '-ffp-contract=off'; then
+  printf 'PKG_CFLAGS = -ffp-contract=off\n' >> src/Makevars
+fi
+
 exit 0

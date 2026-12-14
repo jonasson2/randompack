@@ -58,9 +58,14 @@ sed -e "s|@SIMD_OBJECTS@|${SIMD_OBJECTS}|g" \
     -e "s|@BUILD_SIMD_DEFINES@|${BUILD_SIMD_DEFINES}|g" \
     src/Makevars.in > src/Makevars
 
-# Keep multiply and add separate in the bit-exact routines compiled by nvc.
+# Keep multiply and add separate in the bit-exact routines.
 case "$(${CC_CMD} --version 2>/dev/null)" in
-  *"NVIDIA Compilers and Tools"*) echo 'PKG_CFLAGS = -Mnofma' >> src/Makevars ;;
+  *"NVIDIA Compilers and Tools"*) printf 'PKG_CFLAGS = -Mnofma\n' >> src/Makevars ;;
+  *)
+    if supports_flags '-ffp-contract=off'; then
+      printf 'PKG_CFLAGS = -ffp-contract=off\n' >> src/Makevars
+    fi
+    ;;
 esac
 
 exit 0

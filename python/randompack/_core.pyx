@@ -409,6 +409,8 @@ cdef class Rng:
         """
         Serialize the current random number generator state.
 
+        The saved state includes the bit-exact and full-mantissa settings.
+
         Returns
         -------
         bytes
@@ -433,6 +435,8 @@ cdef class Rng:
     def deserialize(self, state):
         """
         Restore the random number generator state from serialized bytes.
+
+        States saved before version 0.1.12 retain this generator's sampling settings.
 
         Parameters
         ----------

@@ -61,6 +61,9 @@ NEVER_INLINE float avx512_unlikely(randompack_rng *rng, int *w, float x,
 
 NEVER_INLINE float normf_unlikely(randompack_rng *rng, int *w, float x,
   uint8_t idx, uint32_t rabs, uint32_t ki, bool sign) {
+  // The two rejection tests can disagree at a floating-point boundary.
+  if (rng->cpu_has_avx512 && !rng->bitexact)
+    return avx512_unlikely(rng, w, x, idx, rabs, ki, sign);
   uint32_t ru, tmp, L, R, Y, YL;
   float u = 0;
   const int inflection_idx = 52;
@@ -71,23 +74,21 @@ NEVER_INLINE float normf_unlikely(randompack_rng *rng, int *w, float x,
       x = norm_tail_draw_f(rng, sign, u, w);
       return x;
     }
-    if (!rng->cpu_has_avx512) {
-      L = (1U << 23) - ki;
-      R = (1U << 23) - rabs;
-      MUL32_WIDE(Y, L, YL, tmp);
-      (void)tmp;
-      if (LIKELY(idx > inflection_idx)) {
-        if (YL > R) goto next_try;
-        if (YL + Dnormf[idx] < R) return x;
-      }
-      else if (LIKELY(idx < inflection_idx)) {
-        if (YL < R) return x;
-        if (YL > R + Dnormf[idx]) goto next_try;
-      }
-      else {
-        if (YL > R + Dzig52f) goto next_try;
-        if (YL + Dnormf[idx] < R) return x;
-      }
+    L = (1U << 23) - ki;
+    R = (1U << 23) - rabs;
+    MUL32_WIDE(Y, L, YL, tmp);
+    (void)tmp;
+    if (LIKELY(idx > inflection_idx)) {
+      if (YL > R) goto next_try;
+      if (YL + Dnormf[idx] < R) return x;
+    }
+    else if (LIKELY(idx < inflection_idx)) {
+      if (YL < R) return x;
+      if (YL > R + Dnormf[idx]) goto next_try;
+    }
+    else {
+      if (YL > R + Dzig52f) goto next_try;
+      if (YL + Dnormf[idx] < R) return x;
     }
     u = U32_TO_FLOAT(Y);
     if (below_normpdf_f(idx, x, u)) return x;
@@ -108,9 +109,7 @@ ALWAYS_INLINE float draw_normf(randompack_rng *rng, int *w) {
   idx = r & 0xff;
   x = norm_decode(r, idx, &ki, &rabs, &sign);
   if (LIKELY(rabs < ki)) return x;
-  if (rng->cpu_has_avx512) x = avx512_unlikely(rng, w, x, idx, rabs, ki, sign);
-  else                     x = normf_unlikely(rng, w, x, idx, rabs, ki, sign);
-  return x;
+  return normf_unlikely(rng, w, x, idx, rabs, ki, sign);
 }
 
 NEVER_INLINE void rand_normf(float *buf, size_t len, randompack_rng *rng) {
@@ -125,10 +124,7 @@ NEVER_INLINE void rand_normf(float *buf, size_t len, randompack_rng *rng) {
     memcpy(&r, bufpi, sizeof(r));
     idx = r & 0xff;
     x = norm_decode(r, idx, &ki, &rabs, &sign);
-    if (UNLIKELY(rabs > ki)) {
-      if (rng->cpu_has_avx512) x = avx512_unlikely(rng, &w, x, idx, rabs, ki, sign);
-      else                     x = normf_unlikely(rng, &w, x, idx, rabs, ki, sign);
-    }
+    if (UNLIKELY(rabs > ki)) x = normf_unlikely(rng, &w, x, idx, rabs, ki, sign);
     buf[i] = x;
   }
   exit_u32_mode(rng, w);

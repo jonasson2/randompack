@@ -20,6 +20,10 @@
   releases.
 - Fix multivariate normal draws into strided Fortran array sections and
   requests for zero draws in R, Julia, and Fortran.
+- Fix bit-exact draws in bundled Python and R builds and in the single-precision
+  normal rejection step on AVX-512 systems.
+- Preserve the bit-exact and full-mantissa settings when saving RNG state.
+  States saved by earlier releases still load with the receiving RNG's settings.
 - The Python and Julia MVN input checks now reject asymmetric and nonfinite
   covariance matrices.
 - Reduce R call overhead for continuous draws. Small univariate batches are

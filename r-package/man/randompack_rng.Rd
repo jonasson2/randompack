@@ -140,9 +140,10 @@ a scalar, interpreted as \verb{[delta, 0]}, or a vector of up to 4 32-bit
 words; shorter vectors are zero-padded.
 }
 \item{\code{rng$duplicate()}}{Duplicate the RNG, preserving its state.}
-\item{\code{rng$serialize()}}{Serialize the current RNG state as a raw vector.}
+\item{\code{rng$serialize()}}{Save RNG state and sampling settings as a raw vector.}
 \item{\code{rng$deserialize(raw_state)}}{Restore state from a raw vector created
-by \code{serialize()}.}
+by \code{serialize()}. States saved before version 0.1.12 retain the receiving
+RNG's sampling settings.}
 \item{\code{rng$set_state(state)}}{Set the engine state directly (advanced use).}
 \item{\code{rng$pcg64_set_inc(inc)}}{
 Set the increment of the PCG64 engine. The increment may have length up

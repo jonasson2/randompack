@@ -9,15 +9,15 @@ test_that("engines returns a data frame", {
   expect_true(all(c("engine", "description") %in% names(engines)))
 })
 
-test_that("serialize and deserialize restore RNG state", {
-  rng1 <- randompack_rng("pcg64")
-  a <- rng1$unif(10)
+test_that("serialize and deserialize restore RNG state and sampling options", {
+  rng1 <- randompack_rng("pcg64", bitexact = TRUE, full_mantissa = TRUE)
+  rng1$seed(555)
+  rng1$unif(10)
   state <- rng1$serialize()
-  b <- rng1$unif(10)
   rng2 <- randompack_rng("pcg64")
   rng2$deserialize(state)
-  b2 <- rng2$unif(10)
-  expect_identical(b, b2)
+  expect_identical(rng1$unif(100), rng2$unif(100))
+  expect_identical(rng1$lognormal(100), rng2$lognormal(100))
 })
 
 test_that("duplicate creates independent RNG with identical initial state", {

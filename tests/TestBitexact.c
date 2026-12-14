@@ -84,6 +84,34 @@ static void check_bitexact_draws(void) {
   FREE(x);
 }
 
+static void test_float_normal_rejection(void) {
+  // The second word is a tiny normal candidate accepted by the integer squeeze.
+  // The floating-point test rejects it. The first word forces gamma to retry.
+  uint32_t words[] = {0xf00001ff, 0x00000201, 0xfffffa00, 2, 0x13579bdf, 0x02468ace};
+  randompack_rng *rng = create_seeded_rng("x256++", 123);
+  check_success(randompack_bitexact(rng, true), rng);
+  for (int avx512 = 0; avx512 < 2; avx512++) {
+    // Only the rejection dispatch uses this flag here. Neither path uses AVX-512
+    // instructions with the scalar x256++ engine and these parameters.
+    rng->cpu_has_avx512 = avx512 != 0;
+    rng->buf_word = rng->buf_byte = 0;
+    memcpy(rng->buf.u32, words + 1, sizeof(words) - sizeof(*words));
+    float x;
+    uint32_t next;
+    check_success(randompack_normf(&x, 1, rng), rng);
+    xCheck(x == 0x1.b8d0bep-26f);
+    check_success(randompack_uint32(&next, 1, 0, rng), rng);
+    xCheck(next == words[3]);
+    rng->buf_word = rng->buf_byte = 0;
+    memcpy(rng->buf.u32, words, sizeof(words));
+    check_success(randompack_gammaf(&x, 1, 1, 1, rng), rng);
+    xCheck(x == 0x1.555554p-1f);
+    check_success(randompack_uint32(&next, 1, 0, rng), rng);
+    xCheck(next == words[4]);
+  }
+  randompack_free(rng);
+}
+
 static void check_mvn_bits(double x, uint64_t expected, char layout, int sample, int dim) {
   uint64_t actual;
   memcpy(&actual, &x, sizeof(actual));
@@ -520,6 +548,7 @@ static void check_config_persists(char *engine) {
 
 void TestBitexact(void) {
   check_bitexact_draws();
+  test_float_normal_rejection();
   test_ref_trmm();
   // Expected factor and permutation digests from reference Fortran BLAS and DPOTRF,
   // and the existing rp_dpstrf, built with contraction disabled.

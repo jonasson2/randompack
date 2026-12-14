@@ -48,16 +48,16 @@ def test_bitexact_create():
     rng.unif(10)
 
 
-def test_serialize_deserialize():
-    rng = rp.Rng(pick_engine())
+@pytest.mark.parametrize("enabled", [False, True])
+def test_serialize_deserialize(enabled):
+    rng = rp.Rng(pick_engine(), bitexact=enabled, full_mantissa=enabled)
     rng.seed(555)
     rng.unif(100)
     state = rng.serialize()
-    y = rng.unif(100)
-    rng2 = rp.Rng(pick_engine())
+    rng2 = rp.Rng(pick_engine(), bitexact=not enabled, full_mantissa=not enabled)
     rng2.deserialize(state)
-    z = rng2.unif(100)
-    assert np.array_equal(y, z)
+    np.testing.assert_array_equal(rng.unif(100), rng2.unif(100))
+    np.testing.assert_array_equal(rng.lognormal(100), rng2.lognormal(100))
 
 
 def test_squares_set_key():

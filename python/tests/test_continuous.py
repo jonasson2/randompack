@@ -17,6 +17,20 @@ def assert_finite(x):
     assert np.all(np.isfinite(x))
 
 
+@pytest.mark.parametrize("dtype, normal, beta", [
+    (np.float64, "-0x1.16c06d285c1b8p+0", ("0x1.0334ad88d4421p-1", "0x1.10618c7b094afp-6")),
+    (np.float32, "0x1.bd04b4p+1", ("0x1.e59f28p-2", "0x1.ccfefap-4")),
+])
+def test_bitexact_univariate_reference(dtype, normal, beta):
+    # Reference C draws with floating-point contraction disabled.
+    rng = rp.Rng("x256++simd", bitexact=True)
+    rng.seed(123)
+    rng.unif(5, dtype=dtype)
+    assert rng.normal(5, mu=2, sigma=3, dtype=dtype)[0] == float.fromhex(normal)
+    draws = rng.beta(5, a=2, b=5, dtype=dtype)
+    np.testing.assert_array_equal(draws[2:4], [float.fromhex(value) for value in beta])
+
+
 def test_unif_normal_float64():
     rng = rp.Rng(pick_engine())
     rng.seed(123)

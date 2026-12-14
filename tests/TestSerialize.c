@@ -101,7 +101,7 @@ static void test_corrupt_header_rejected(void) {
   int len = 0;
   uint8_t *buf = serialize_rng(rng, &len);
   uint32_t *hdr = (uint32_t *)buf;
-  hdr[0] = 2;            // bad version
+  hdr[0] = 99;           // bad version
   ok = randompack_deserialize(buf, len, rng);
   check_failure(ok, rng);
   hdr[0] = 1;
@@ -171,10 +171,62 @@ static void test_buffer_serialized(void) {
   randompack_free(r2);
   randompack_free(r3);
 }
+
+static void test_serialized_sampling_options(void) {
+  randompack_rng *source = create_seeded_rng("x256++", 123);
+  randompack_rng *restored = create_seeded_rng("x256++", 456);
+  for (int k = 0; k < 4; k++) {
+    bool bitexact = k & 1, full_mantissa = k & 2;
+    check_success(randompack_bitexact(source, bitexact), source);
+    check_success(randompack_full_mantissa(source, full_mantissa), source);
+    check_success(randompack_bitexact(restored, !bitexact), restored);
+    check_success(randompack_full_mantissa(restored, !full_mantissa), restored);
+    int len = 0;
+    uint8_t *buf = serialize_rng(source, &len);
+    check_success(randompack_deserialize(buf, len, restored), restored);
+    xCheck(restored->bitexact == bitexact);
+    xCheck(restored->usefullmantissa == full_mantissa);
+    double a[16], b[16];
+    check_success(randompack_u01(a, LEN(a), source), source);
+    check_success(randompack_u01(b, LEN(b), restored), restored);
+    xCheck(equal_vecd_bits(a, b, LEN(a)));
+    check_success(randompack_lognormal(a, LEN(a), 1.25, 2.5, source), source);
+    check_success(randompack_lognormal(b, LEN(b), 1.25, 2.5, restored), restored);
+    xCheck(equal_vecd_bits(a, b, LEN(a)));
+    FREE(buf);
+  }
+  randompack_free(source);
+  randompack_free(restored);
+}
+
+static void test_legacy_state(void) {
+  randompack_rng *source = create_seeded_rng("x256++", 123);
+  randompack_rng *restored = create_seeded_rng("x256++", 456);
+  int len = 0;
+  uint8_t *buf = serialize_rng(source, &len);
+  uint32_t version = 1;
+  memcpy(buf, &version, sizeof(version));
+  // Version 1 stored zeros in both reserved words before the raw buffer.
+  memset(buf + len - sizeof(source->buf) - 2*sizeof(uint32_t), 0, 2*sizeof(uint32_t));
+  check_success(randompack_bitexact(restored, true), restored);
+  check_success(randompack_full_mantissa(restored, true), restored);
+  check_success(randompack_deserialize(buf, len, restored), restored);
+  xCheck(restored->bitexact);
+  xCheck(restored->usefullmantissa);
+  uint32_t a[4], b[4];
+  check_success(randompack_uint32(a, LEN(a), 0, source), source);
+  check_success(randompack_uint32(b, LEN(b), 0, restored), restored);
+  CHECK_EQUALV(a, b, LEN(a));
+  FREE(buf);
+  randompack_free(source);
+  randompack_free(restored);
+}
 // --- entry point ---------------------------------------------------------
 void TestSerialize(void) {
   test_engine_mismatch_rejected();
   test_corrupt_header_rejected();
   test_serialize_roundtrip_and_truncation();
   test_buffer_serialized();
+  test_serialized_sampling_options();
+  test_legacy_state();
 }

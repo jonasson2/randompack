@@ -396,7 +396,13 @@ static rng_entry *find_entry(rng_engine e) {
   return 0;
 }
 
-enum { RNG_STATE_WORDS = sizeof(((randompack_rng *)0)->state)/sizeof(uint64_t) };
+enum {
+  RNG_STATE_WORDS = sizeof(((randompack_rng *)0)->state)/sizeof(uint64_t),
+  RNG_STATE_LEGACY_VERSION = 1,
+  RNG_STATE_VERSION = 2,
+  RNG_STATE_BITEXACT = 1,
+  RNG_STATE_FULL_MANTISSA = 2
+};
 
 typedef struct {
   uint32_t version;
@@ -404,7 +410,7 @@ typedef struct {
   uint64_t state_u64[RNG_STATE_WORDS];
   uint32_t buf_word;
   uint32_t buf_byte;
-  uint32_t reserved0;
+  uint32_t options;
   uint32_t reserved1;
   uint64_t buf[BUFSIZE];
 } rng_blob;
@@ -452,7 +458,8 @@ bool randompack_deserialize(const uint8_t *buf, int len, randompack_rng *rng) {
   memcpy(&blob, buf, mini(len, STATE_NEED));
   rng_entry *ent = find_entry(blob.engine);
   int need = STATE_NEED;
-  if (blob.version != 1 || !ent || len < need) {
+  if ((blob.version != RNG_STATE_VERSION && blob.version != RNG_STATE_LEGACY_VERSION)
+      || !ent || len < need) {
     rng->last_error = "randompack deserialize: corrupt state buffer";
     return false;
   }

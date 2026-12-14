@@ -121,6 +121,8 @@ bool randompack_set_state( // Set state of general engine directly
 
 //==================================== SERIALIZATION =====================================
 
+// Saved state includes the bit-exact and full-mantissa settings. States saved
+// before 0.1.12 retain the settings of the receiving generator when restored.
 bool randompack_serialize( // Serialize an RNG to an opaque byte buffer
   uint8_t *buf,          // out     buffer for serialization (may be 0 if *len==0)
   int *len,              // in/out  0 → query size; otherwise buffer length

@@ -123,9 +123,10 @@ NULL
 #'     words; shorter vectors are zero-padded.
 #'   }
 #'   \item{`rng$duplicate()`}{Duplicate the RNG, preserving its state.}
-#'   \item{`rng$serialize()`}{Serialize the current RNG state as a raw vector.}
+#'   \item{`rng$serialize()`}{Save RNG state and sampling settings as a raw vector.}
 #'   \item{`rng$deserialize(raw_state)`}{Restore state from a raw vector created
-#'     by `serialize()`.}
+#'     by `serialize()`. States saved before version 0.1.12 retain the receiving
+#'     RNG's sampling settings.}
 #'   \item{`rng$set_state(state)`}{Set the engine state directly (advanced use).}
 #'   \item{`rng$pcg64_set_inc(inc)`}{
 #'     Set the increment of the PCG64 engine. The increment may have length up

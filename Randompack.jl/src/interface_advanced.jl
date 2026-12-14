@@ -365,7 +365,7 @@ end
 """
     Randompack.serialize(rng::RNG)
 
-Serialize RNG state to a byte vector.
+Serialize RNG state and sampling settings to a byte vector.
 
 The result can be restored with `Randompack.deserialize!`.
 
@@ -405,6 +405,8 @@ end
 
 Restore RNG state from a byte vector, typically obtained by
 `Randompack.serialize`.
+
+States saved before version 0.1.12 retain the receiving RNG's sampling settings.
 
 # Examples
 ```julia

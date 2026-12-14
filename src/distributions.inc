@@ -515,11 +515,22 @@ static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
     FREE(Z);
   }
   if (mu && width > 0) {
-    if (trans) {
-      for (size_t i = 0; i < len; i++) axpy(d, 1, mu, 1, X + i*ldX, 1);
+    if (!rng->bitexact) {
+      int sample_stride = trans ? ldX : 1;
+      int dim_stride = trans ? 1 : ldX;
+      for (size_t i = 0; i < len; i++) axpy(d, 1, mu, 1, X + i*sample_stride, dim_stride);
+    }
+    else if (trans) {
+      for (size_t i = 0; i < len; i++) {
+        double *x = X + i*ldX;
+        for (int j = 0; j < d; j++) x[j] += mu[j];
+      }
     }
     else {
-      for (size_t i = 0; i < len; i++) axpy(d, 1, mu, 1, X + i, ldX);
+      for (int j = 0; j < d; j++) {
+        double *x = X + (size_t)j*ldX;
+        for (size_t i = 0; i < len; i++) x[i] += mu[j];
+      }
     }
   }
   if (Lalloc) FREE(L);

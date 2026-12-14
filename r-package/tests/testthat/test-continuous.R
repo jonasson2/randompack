@@ -16,6 +16,14 @@ test_that("normal returns numeric values with defaults", {
   expect_true(all(is.finite(x)))
 })
 
+test_that("bit-exact univariate draws match the standalone C build", {
+  rng <- randompack_rng("x256++simd", bitexact = TRUE)
+  rng$seed(123)
+  rng$unif(5)
+  expect_identical(rng$normal(5, 2, 3)[1], -0x1.16c06d285c1b8p+0)
+  expect_identical(rng$beta(5, 2, 5)[4], 0x1.10618c7b094afp-6)
+})
+
 test_that("unif returns numeric values in [a,b]", {
   rng <- randompack_rng("pcg64")
   x <- rng$unif(10, -1, 2)
