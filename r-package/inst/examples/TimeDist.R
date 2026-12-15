@@ -201,11 +201,15 @@ run_case("normal(2,3)",
 
 run_case("exp(1)",
          quote(rexp(chunk, rate=1)),
-         quote(rng$exp(chunk, 1)))
+         quote(rng$exp(chunk, 1)),
+         quote(dqrng::dqrexp(chunk, rate=1)),
+         use_dqset=TRUE)
 
 run_case("exp(2)",
          quote(rexp(chunk, rate=1/2)),
-         quote(rng$exp(chunk, 2)))
+         quote(rng$exp(chunk, 2)),
+         quote(dqrng::dqrexp(chunk, rate=1/2)),
+         use_dqset=TRUE)
 
 run_case_rp_only = function(name, draw_rp) {
   case_seed = draw_seed()
