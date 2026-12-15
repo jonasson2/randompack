@@ -11,16 +11,6 @@ function compute_reps(chunk::Int)
   return max(1, r)
 end
 
-@inline function consume!(sink::Base.RefValue{Float64}, buf::Vector{Float64})
-  n = length(buf)
-  i0 = 1
-  i1 = 1 + (n - 1) ÷ 3
-  i2 = 1 + 2 * ((n - 1) ÷ 3)
-  i3 = n
-  @inbounds sink[] = sink[] + buf[i0] + buf[i1] + buf[i2] + buf[i3]
-  return nothing
-end
-
 function warmup!(seconds::Float64)
   t0 = time_ns()
   limit = Int(round(seconds * 1e9))
@@ -36,22 +26,21 @@ function warmup!(seconds::Float64)
   return nothing
 end
 
-function time_dist!(chunk::Int, reps::Int, bench_time::Float64,
-                    fill!::Function, sink::Base.RefValue{Float64})
+@noinline function time_dist!(chunk::Int, reps::Int, bench_time::Float64,
+                             fill!::F) where {F}
   calls = 0
-  t0 = time_ns()
-  t = t0
   limit = Int(round(bench_time * 1e9))
-  while (t - t0) < limit
+  t0 = time_ns()
+  while true
     for _ = 1:reps
       fill!()
-      calls += 1
     end
-    t = time_ns()
+    calls += reps
+    elapsed = time_ns() - t0
+    if elapsed >= limit
+      return elapsed / (calls * chunk)
+    end
   end
-  total = calls * chunk
-  total == 0 && return 0.0
-  return (t - t0) / total
 end
 
 function main()
@@ -112,7 +101,6 @@ function main()
 
   reps = compute_reps(chunk)
   buf = Vector{Float64}(undef, chunk)
-  sink = Ref{Float64}(0.0)
 
   rng = rng_create(engine; bitexact=bitexact)
   base_rng = Xoshiro()
@@ -133,12 +121,7 @@ function main()
   d_w_2_3 = Weibull(2, 3)
   d_w_3_4 = Weibull(3, 4)
 
-  # Warmup: ensure JIT compile and keep CPU "awake" for at least 0.1s
-  rand!(base_rng, buf); consume!(sink, buf)
-  randn!(base_rng, buf); consume!(sink, buf)
-  randexp!(base_rng, buf); consume!(sink, buf)
-  rand!(base_rng, d_gam, buf); consume!(sink, buf)
-  random_unif!(rng, buf); consume!(sink, buf)
+  # Warm the CPU once before measuring any cases.
   warmup!(0.1)
 
   @printf("Engine: %s\n", engine)
@@ -149,160 +132,75 @@ function main()
     case_seed = seed === nothing ? rand(RandomDevice(), 1:typemax(Int32)) : seed
     Random.seed!(base_rng, case_seed)
     rng_seed!(rng, case_seed)
-    base_ns = time_dist!(chunk, reps, bench_time, fill_base!, sink)
+    # Compile each specialized timing loop with a single call before measuring.
+    time_dist!(chunk, 1, 0.0, fill_base!)
+    time_dist!(chunk, 1, 0.0, fill_rp!)
     Random.seed!(base_rng, case_seed)
     rng_seed!(rng, case_seed)
-    rp_ns = time_dist!(chunk, reps, bench_time, fill_rp!, sink)
+    base_ns = time_dist!(chunk, reps, bench_time, fill_base!)
+    isfinite(buf[end]) || error("Nonfinite final draw for $name (Julia)")
+    Random.seed!(base_rng, case_seed)
+    rng_seed!(rng, case_seed)
+    rp_ns = time_dist!(chunk, reps, bench_time, fill_rp!)
+    isfinite(buf[end]) || error("Nonfinite final draw for $name (Randompack)")
     factor = base_ns / rp_ns
     @printf("%-18s %10.2f %11.2f %8.2f\n", name, base_ns, rp_ns, factor)
   end
 
-  run("unif(0,1)", () -> begin
-    rand!(base_rng, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_unif!(rng, buf)
-    consume!(sink, buf)
-  end)
-
-  run("unif(2,5)", () -> begin
-    rand!(base_rng, d_unif, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_unif!(rng, buf; a=2, b=5)
-    consume!(sink, buf)
-  end)
-
-  run("std.normal", () -> begin
-    randn!(base_rng, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_normal!(rng, buf)
-    consume!(sink, buf)
-  end)
-
-  run("normal(2,3)", () -> begin
-    rand!(base_rng, d_norm, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_normal!(rng, buf; mu=2, sigma=3)
-    consume!(sink, buf)
-  end)
-
-  run("std.exp", () -> begin
-    randexp!(base_rng, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_exp!(rng, buf; scale=1)
-    consume!(sink, buf)
-  end)
-
-  run("exp(2)", () -> begin
-    rand!(base_rng, d_exp2, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_exp!(rng, buf; scale=2)
-    consume!(sink, buf)
-  end)
-
-  run("lognormal(0,1)", () -> begin
-    rand!(base_rng, d_logn, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_lognormal!(rng, buf; mu=0, sigma=1)
-    consume!(sink, buf)
-  end)
-
-  run("skew-normal(0,1,5)", () -> begin
-    rand!(base_rng, d_skew, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_skew_normal!(rng, buf; mu=0, sigma=1, alpha=5)
-    consume!(sink, buf)
-  end)
-
-  run("gumbel(0,1)", () -> begin
-    rand!(base_rng, d_gumbel, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_gumbel!(rng, buf; mu=0, beta=1)
-    consume!(sink, buf)
-  end)
-
-  run("pareto(1,2)", () -> begin
-    rand!(base_rng, d_pareto, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_pareto!(rng, buf; xm=1, alpha=2)
-    consume!(sink, buf)
-  end)
-
-  run("gamma(2,3)", () -> begin
-    rand!(base_rng, d_gam, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_gamma!(rng, buf; shape=2, scale=3)
-    consume!(sink, buf)
-  end)
-
-  run("gamma(0.5,2)", () -> begin
-    rand!(base_rng, d_gam_0_5_2, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_gamma!(rng, buf; shape=0.5, scale=2)
-    consume!(sink, buf)
-  end)
-
-  run("beta(2,5)", () -> begin
-    rand!(base_rng, d_beta, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_beta!(rng, buf; a=2, b=5)
-    consume!(sink, buf)
-  end)
-
-  run("chi2(5)", () -> begin
-    rand!(base_rng, d_chi, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_chi2!(rng, buf; nu=5)
-    consume!(sink, buf)
-  end)
-
-  run("t(10)", () -> begin
-    rand!(base_rng, d_t, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_t!(rng, buf; nu=10)
-    consume!(sink, buf)
-  end)
-
-  run("F(5,10)", () -> begin
-    rand!(base_rng, d_f, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_f!(rng, buf; nu1=5, nu2=10)
-    consume!(sink, buf)
-  end)
-
-  run("weibull(2,3)", () -> begin
-    rand!(base_rng, d_w_2_3, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_weibull!(rng, buf; shape=2, scale=3)
-    consume!(sink, buf)
-  end)
-  run("weibull(3,4)", () -> begin
-    rand!(base_rng, d_w_3_4, buf)
-    consume!(sink, buf)
-  end, () -> begin
-    random_weibull!(rng, buf; shape=3, scale=4)
-    consume!(sink, buf)
-  end)
-
-  if sink[] == 123456789
-    println("sink")
-  end
+  run("unif(0,1)",
+      () -> rand!(base_rng, buf),
+      () -> random_unif!(rng, buf))
+  run("unif(2,5)",
+      () -> rand!(base_rng, d_unif, buf),
+      () -> random_unif!(rng, buf; a=2, b=5))
+  run("std.normal",
+      () -> randn!(base_rng, buf),
+      () -> random_normal!(rng, buf))
+  run("normal(2,3)",
+      () -> rand!(base_rng, d_norm, buf),
+      () -> random_normal!(rng, buf; mu=2, sigma=3))
+  run("std.exp",
+      () -> randexp!(base_rng, buf),
+      () -> random_exp!(rng, buf; scale=1))
+  run("exp(2)",
+      () -> rand!(base_rng, d_exp2, buf),
+      () -> random_exp!(rng, buf; scale=2))
+  run("lognormal(0,1)",
+      () -> rand!(base_rng, d_logn, buf),
+      () -> random_lognormal!(rng, buf; mu=0, sigma=1))
+  run("skew-normal(0,1,5)",
+      () -> rand!(base_rng, d_skew, buf),
+      () -> random_skew_normal!(rng, buf; mu=0, sigma=1, alpha=5))
+  run("gumbel(0,1)",
+      () -> rand!(base_rng, d_gumbel, buf),
+      () -> random_gumbel!(rng, buf; mu=0, beta=1))
+  run("pareto(1,2)",
+      () -> rand!(base_rng, d_pareto, buf),
+      () -> random_pareto!(rng, buf; xm=1, alpha=2))
+  run("gamma(2,3)",
+      () -> rand!(base_rng, d_gam, buf),
+      () -> random_gamma!(rng, buf; shape=2, scale=3))
+  run("gamma(0.5,2)",
+      () -> rand!(base_rng, d_gam_0_5_2, buf),
+      () -> random_gamma!(rng, buf; shape=0.5, scale=2))
+  run("beta(2,5)",
+      () -> rand!(base_rng, d_beta, buf),
+      () -> random_beta!(rng, buf; a=2, b=5))
+  run("chi2(5)",
+      () -> rand!(base_rng, d_chi, buf),
+      () -> random_chi2!(rng, buf; nu=5))
+  run("t(10)",
+      () -> rand!(base_rng, d_t, buf),
+      () -> random_t!(rng, buf; nu=10))
+  run("F(5,10)",
+      () -> rand!(base_rng, d_f, buf),
+      () -> random_f!(rng, buf; nu1=5, nu2=10))
+  run("weibull(2,3)",
+      () -> rand!(base_rng, d_w_2_3, buf),
+      () -> random_weibull!(rng, buf; shape=2, scale=3))
+  run("weibull(3,4)",
+      () -> rand!(base_rng, d_w_3_4, buf),
+      () -> random_weibull!(rng, buf; shape=3, scale=4))
 end
 
 main()

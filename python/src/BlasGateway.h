@@ -113,23 +113,23 @@ static inline void syrk(char *uplo, char *trans, int m, int n, double alpha, dou
 #include "ref_mvn.inc"
 
 static inline void mvn_gemm(char layout, int d, size_t len, int width, double L[],
-  double Z[], double X[], int ldX, bool bitexact) {
+  double Z[], double X[], int ldX, bool use_ref) {
   int n = (int)len;
   if (layout == 'N') {
-    if (bitexact) rp_ref_dgemm(true, len, d, width, 1, Z, len, L, d, X, ldX, false);
+    if (use_ref) rp_ref_dgemm(true, len, d, width, 1, Z, len, L, d, X, ldX, false);
     else gemm("N", "T", n, d, width, 1, Z, n, L, d, 0, X, ldX);
   }
   else {
     bool rows = layout == 'R';
     int ldZ = rows ? n : width;
-    if (bitexact) rp_ref_dgemm(rows, d, len, width, 1, L, d, Z, ldZ, X, ldX, false);
+    if (use_ref) rp_ref_dgemm(rows, d, len, width, 1, L, d, Z, ldZ, X, ldX, false);
     else gemm("N", rows ? "T" : "N", d, n, width, 1, L, d, Z, ldZ, 0, X, ldX);
   }
 }
 
 static inline void mvn_trmm(bool trans, int d, size_t len, double L[], double X[],
-  int ldX, bool bitexact) {
-  if (bitexact) {
+  int ldX, bool use_ref) {
+  if (use_ref) {
     rp_ref_dtrmm(trans, d, len, L, X, ldX);
   }
   else {

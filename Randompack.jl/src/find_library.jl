@@ -35,6 +35,10 @@ function _choose_libpath()::String
   return jll.librandompack_path
 end
 
+const _u01_ptr = Ref{Ptr{Cvoid}}(C_NULL)
+const _norm_ptr = Ref{Ptr{Cvoid}}(C_NULL)
+const _gamma_ptr = Ref{Ptr{Cvoid}}(C_NULL)
+
 function __init__()
   path = _choose_libpath()
   handle = Libdl.dlopen(path, _dlopen_flags())
@@ -45,4 +49,7 @@ function __init__()
   end
   _libpath[] = path
   _libhandle[] = handle
+  _u01_ptr[] = Libdl.dlsym(handle, :randompack_u01)
+  _norm_ptr[] = Libdl.dlsym(handle, :randompack_norm)
+  _gamma_ptr[] = Libdl.dlsym(handle, :randompack_gamma)
 end

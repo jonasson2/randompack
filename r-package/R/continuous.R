@@ -1,83 +1,57 @@
 # R/randompack_continuous.R
 
-# Read the pointer field directly and use registered symbols for native calls.
+# Univariate native routines read the pointer from the RNG object.
 methods_continuous <- list(
   unif = function(len, a = 0, b = 1) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_unif_R, ptr, len, a, b)
+    .Call(randompack_unif_R, self, len, a, b)
   },
 
   normal = function(len, mu = 0, sigma = 1) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_normal_R, ptr, len, mu, sigma)
+    .Call(randompack_normal_R, self, len, mu, sigma)
   },
 
   skew_normal = function(len, mu = 0, sigma = 1, alpha) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_skew_normal_R, ptr, len, mu, sigma, alpha)
+    .Call(randompack_skew_normal_R, self, len, mu, sigma, alpha)
   },
 
   lognormal = function(len, mu = 0, sigma = 1) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_lognormal_R, ptr, len, mu, sigma)
+    .Call(randompack_lognormal_R, self, len, mu, sigma)
   },
 
   gumbel = function(len, mu = 0, beta = 1) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_gumbel_R, ptr, len, mu, beta)
+    .Call(randompack_gumbel_R, self, len, mu, beta)
   },
 
   pareto = function(len, xm, alpha) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_pareto_R, ptr, len, xm, alpha)
+    .Call(randompack_pareto_R, self, len, xm, alpha)
   },
 
   exp = function(len, scale = 1) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_exp_R, ptr, len, scale)
+    .Call(randompack_exp_R, self, len, scale)
   },
 
   gamma = function(len, shape, scale = 1) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_gamma_R, ptr, len, shape, scale)
+    .Call(randompack_gamma_R, self, len, shape, scale)
   },
 
   chi2 = function(len, nu) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_chi2_R, ptr, len, nu)
+    .Call(randompack_chi2_R, self, len, nu)
   },
 
   beta = function(len, a, b) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_beta_R, ptr, len, a, b)
+    .Call(randompack_beta_R, self, len, a, b)
   },
 
   t = function(len, nu) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_t_R, ptr, len, nu)
+    .Call(randompack_t_R, self, len, nu)
   },
 
   f = function(len, nu1, nu2) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_f_R, ptr, len, nu1, nu2)
+    .Call(randompack_f_R, self, len, nu1, nu2)
   },
 
   weibull = function(len, shape, scale = 1) {
-    ptr <- .subset2(self, "ptr")
-    if (is.null(ptr)) stop("RNG is not initialized")
-    .Call(randompack_weibull_R, ptr, len, shape, scale)
+    .Call(randompack_weibull_R, self, len, shape, scale)
   },
 
   mvn = function(n, Sigma, mu = NULL) {

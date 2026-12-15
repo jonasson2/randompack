@@ -25,7 +25,7 @@ static void usage(FILE *out) {
     "               [-e engine] [-t seconds] [-h]\n"
     "Defaults: dimension 64, 1024 vectors per call, full rank, layout T,\n"
     "          engine x256++simd, 0.15 seconds per measurement.\n"
-    "Reports median times over three measurements and the bitexact/default ratio.\n");
+    "Reports one measurement per mode and operation and the bitexact/default ratio.\n");
 }
 
 static int positive_int(char *s) {
@@ -67,8 +67,8 @@ static bool mvn_call(mvn_benchmark *b, mvn_operation op, randompack_rng *rng) {
 static double time_mvn(mvn_benchmark *b, mvn_operation op, randompack_rng *rng) {
   uint64_t start = clock_nsec();
   if (!mvn_call(b, op, rng)) return -1;
-  uint64_t warmup = clock_nsec() - start;
-  int batch = (int)(200000/(warmup + 1));
+  uint64_t call_time = clock_nsec() - start;
+  int batch = (int)(200000/(call_time + 1));
   batch = mini(maxi(batch, 1), 128);
   uint64_t calls = 0, elapsed;
   start = clock_nsec();
@@ -82,10 +82,6 @@ static double time_mvn(mvn_benchmark *b, mvn_operation op, randompack_rng *rng) 
   return elapsed/(1000.0*calls);
 }
 
-static double median(double a[]) {
-  return fmax(fmin(a[0], a[1]), fmin(fmax(a[0], a[1]), a[2]));
-}
-
 static bool benchmark(mvn_benchmark *b, randompack_rng *rng) {
   char *names[] = {"Factor only", "Draw using factor", "Factor and draw"};
   printf("dimension %d, rank %d, %d vectors/call, layout %s, engine %s, seed 123\n",
@@ -93,19 +89,17 @@ static bool benchmark(mvn_benchmark *b, randompack_rng *rng) {
   printf("%-19s %12s %12s %12s\n", "us/call", "default", "bitexact", "ratio");
   warmup_cpu(0.1);
   for (int op = FACTOR; op <= DRAW; op++) {
-    double times[2][3];
-    for (int trial = 0; trial < 3; trial++) {
-      for (int m = 0; m < 2; m++) {
-        int exact = (trial + m)%2;
-        if (!randompack_bitexact(rng, exact != 0)) return false;
-        if (op == REUSE && !mvn_call(b, FACTOR, rng)) return false;
-        if (!randompack_seed(123, 0, 0, rng)) return false;
-        times[exact][trial] = time_mvn(b, op, rng);
-        if (times[exact][trial] < 0) return false;
-      }
+    double times[2];
+    for (int m = 0; m < 2; m++) {
+      int exact = (op + m)%2;
+      if (!randompack_bitexact(rng, exact != 0)) return false;
+      if (op == REUSE && !mvn_call(b, FACTOR, rng)) return false;
+      if (!randompack_seed(123, 0, 0, rng)) return false;
+      times[exact] = time_mvn(b, op, rng);
+      if (times[exact] < 0) return false;
     }
-    double fast = median(times[0]), exact = median(times[1]);
-    printf("%-19s %12.3f %12.3f %11.2fx\n", names[op], fast, exact, exact/fast);
+    printf("%-19s %12.6f %12.6f %11.2fx\n",
+      names[op], times[0], times[1], times[1]/times[0]);
   }
   return true;
 }

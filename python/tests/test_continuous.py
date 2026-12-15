@@ -310,3 +310,27 @@ def test_mvn_unaligned_output():
     sigma = [[2, 0.25], [0.25, 1]]
     assert rng.mvn(Sigma=sigma, out=out) is out
     np.testing.assert_array_equal(out.view(np.uint64), ref.mvn(7, sigma).view(np.uint64))
+
+
+@pytest.mark.parametrize("dtype", [None, np.float32, np.float64])
+@pytest.mark.parametrize("name,kwargs", [
+    ("unif", {}), ("normal", {}), ("gamma", {"shape": 2}),
+    ("exp", {}), ("lognormal", {}), ("beta", {"a": 2, "b": 3}),
+    ("chi2", {"nu": 3}), ("t", {"nu": 3}), ("f", {"nu1": 2, "nu2": 3}),
+    ("gumbel", {}), ("pareto", {"xm": 1, "alpha": 2}),
+    ("weibull", {"shape": 2}), ("skew_normal", {"alpha": 2}),
+])
+def test_continuous_scalar_and_short_batches(dtype, name, kwargs):
+    r = rp.Rng(bitexact=True)
+    r.seed(123)
+    other = r.duplicate()
+    draw = getattr(r, name)
+    fill = getattr(other, name)
+    value = draw(dtype=dtype, **kwargs)
+    assert type(value) is np.dtype(dtype).type
+    assert value.tobytes() == fill(1, dtype=dtype, **kwargs).tobytes()
+    for n in (0, 128, 129):
+        out = np.empty(n, dtype=dtype)
+        assert fill(out=out, **kwargs) is out
+        assert draw(n, dtype=dtype, **kwargs).tobytes() == out.tobytes()
+    assert r.serialize() == other.serialize()

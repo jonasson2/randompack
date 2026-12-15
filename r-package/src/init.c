@@ -5,6 +5,8 @@
 #include <R_ext/Rdynload.h>
 #include "randompack.h"
 
+void randompack_init_R_symbols(void);
+
 // .Call entry points
 SEXP randompack_create_R(SEXP engine, SEXP bitexact);
 SEXP randompack_seed_R(SEXP ptr, SEXP seed, SEXP spawn_key);
@@ -87,6 +89,7 @@ static const R_CallMethodDef CallEntries[] = {
 };
 
 void R_init_randompack(DllInfo *dll){
+  randompack_init_R_symbols();
   R_registerRoutines(dll, 0, CallEntries, 0, 0);
   R_RegisterCCallable("randompack", "randompack_create", (DL_FUNC)&randompack_create);
   R_RegisterCCallable("randompack", "randompack_free", (DL_FUNC)&randompack_free);

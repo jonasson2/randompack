@@ -882,6 +882,11 @@ subroutine unif_vec(self, x, a, b)
   double precision :: aa, bb
   logical(c_bool) :: c_ok
   call require_rng(self, "unif")
+  if (.not. present(a) .and. .not. present(b)) then
+    c_ok = crp_u01(x, int(size(x), c_size_t), self%p)
+    call check_call(self, c_ok, "unif")
+    return
+  end if
   aa = 0
   bb = 1
   if (present(a)) aa = a
@@ -950,6 +955,11 @@ subroutine normal_vec(self, x, mu, sigma)
   double precision :: mu0, sig0
   logical(c_bool) :: c_ok
   call require_rng(self, "normal")
+  if (.not. present(mu) .and. .not. present(sigma)) then
+    c_ok = crp_norm(x, int(size(x), c_size_t), self%p)
+    call check_call(self, c_ok, "normal")
+    return
+  end if
   mu0 = 0
   sig0 = 1
   if (present(mu)) mu0 = mu

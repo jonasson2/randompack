@@ -200,37 +200,49 @@ contains
   function time_fill_d(idx, p1, p2) result(ns)
     integer, intent(in) :: idx
     double precision, intent(in) :: p1, p2
-    double precision :: ns, elapsed, t0, t1
-    integer :: ncall
+    double precision :: ns, elapsed
+    integer(int64) :: ncall, reps, i, t0, t1, rate
+    ! Amortize clock checks over approximately one million generated values.
+    reps = max(1_int64, 1000000_int64/chunk)
     call fill_d(idx, p1, p2)
-    call cpu_time(t0)
+    call system_clock(count_rate=rate)
+    if (rate <= 0) error stop "system_clock is unavailable"
+    call system_clock(t0)
     ncall = 0
     do
-      call fill_d(idx, p1, p2)
-      ncall = ncall + 1
-      call cpu_time(t1)
-      elapsed = t1 - t0
+      do i = 1, reps
+        call fill_d(idx, p1, p2)
+      end do
+      ncall = ncall + reps
+      call system_clock(t1)
+      elapsed = dble(t1-t0)/dble(rate)
       if (elapsed >= bench_time) exit
     end do
-    ns = elapsed*1.0d9/dble(ncall*chunk)
+    ns = elapsed*1d9/(dble(ncall)*chunk)
   end function
 
   function time_fill_f(idx, p1, p2) result(ns)
     integer, intent(in) :: idx
     double precision, intent(in) :: p1, p2
-    double precision :: ns, elapsed, t0, t1
-    integer :: ncall
+    double precision :: ns, elapsed
+    integer(int64) :: ncall, reps, i, t0, t1, rate
+    ! Amortize clock checks over approximately one million generated values.
+    reps = max(1_int64, 1000000_int64/chunk)
     call fill_f(idx, p1, p2)
-    call cpu_time(t0)
+    call system_clock(count_rate=rate)
+    if (rate <= 0) error stop "system_clock is unavailable"
+    call system_clock(t0)
     ncall = 0
     do
-      call fill_f(idx, p1, p2)
-      ncall = ncall + 1
-      call cpu_time(t1)
-      elapsed = t1 - t0
+      do i = 1, reps
+        call fill_f(idx, p1, p2)
+      end do
+      ncall = ncall + reps
+      call system_clock(t1)
+      elapsed = dble(t1-t0)/dble(rate)
       if (elapsed >= bench_time) exit
     end do
-    ns = elapsed*1.0d9/dble(ncall*chunk)
+    ns = elapsed*1d9/(dble(ncall)*chunk)
   end function
 
   subroutine fill_d(idx, p1, p2)

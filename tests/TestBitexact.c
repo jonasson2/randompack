@@ -84,6 +84,28 @@ static void check_bitexact_draws(void) {
   FREE(x);
 }
 
+// Digests from the original bulk routines, called with length one.
+// Alternate distributions to check that they consume the same stream.
+static void test_single_draws(void) {
+  uint64_t expected[] = {0x89da9971b2dc4801, 0x9c0749a11efe7e27};
+  for (int full = 0; full < 2; full++) {
+    randompack_rng *rng = create_seeded_rng("x256++simd", 123);
+    check_success(randompack_bitexact(rng, true), rng);
+    check_success(randompack_full_mantissa(rng, full), rng);
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (int i = 0; i < 8192; i++) {
+      double x;
+      uint64_t bits;
+      if (i%2) check_success(randompack_norm(&x, 1, rng), rng);
+      else check_success(randompack_u01(&x, 1, rng), rng);
+      memcpy(&bits, &x, sizeof(bits));
+      hash = digest_word(hash, bits);
+    }
+    xCheck(digest_rng_tail(hash, rng) == expected[full]);
+    randompack_free(rng);
+  }
+}
+
 static void test_float_normal_rejection(void) {
   // The second word is a tiny normal candidate accepted by the integer squeeze.
   // The floating-point test rejects it. The first word forces gamma to retry.
@@ -548,6 +570,7 @@ static void check_config_persists(char *engine) {
 
 void TestBitexact(void) {
   check_bitexact_draws();
+  test_single_draws();
   test_float_normal_rejection();
   test_ref_trmm();
   // Expected factor and permutation digests from reference Fortran BLAS and DPOTRF,

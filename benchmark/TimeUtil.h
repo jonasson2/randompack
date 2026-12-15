@@ -21,20 +21,6 @@ typedef void (*fill_u32_fn)( // Callback type: fill out with random uint32s
   randompack_rng *rng  // RNG handle
 );
 
-typedef void (*fill_double_fn)( // Callback type: fill out with random doubles
-  double out[],        // output buffer (length n)
-  int n,               // number of values to generate
-  double param[],      // parameters (length depends on distribution; may be 0)
-  randompack_rng *rng  // RNG handle
-);
-
-typedef void (*fill_float_fn)( // Callback type: fill out with random floats
-  float out[],         // output buffer (length n)
-  int n,               // number of values to generate
-  float param[],       // parameters (length depends on distribution; may be 0)
-  randompack_rng *rng  // RNG handle
-);
-
 void warmup_cpu( // Warm up the CPU with scalar math for the requested time
   double seconds // warmup time in seconds
 );
@@ -51,22 +37,6 @@ double time_u32( // Benchmark uint32 fill amortizing time-keeping overhead, retu
   double bench_time,     // repeat until this time (in seconds) has elapsed
   fill_u32_fn fill,      // fill callback producing uint32 output
   randompack_rng *rng    // RNG handle
-);
-
-double time_double( // Benchmark double fill amortizing time-keeping overhead, return ns
-  int chunk,                 // number of values generated per fill call
-  double bench_time,         // repeat until this time (in seconds) has elapsed
-  fill_double_fn fill,       // fill callback producing double output
-  double param[],            // parameters passed to fill (may be 0)
-  randompack_rng *rng        // RNG handle
-);
-
-double time_float( // Benchmark float fill amortizing time-keeping overhead, return ns
-  int chunk,                // number of values generated per fill call
-  double bench_time,        // repeat until this time (in seconds) has elapsed
-  fill_float_fn fill,  // fill callback producing float output
-  float param[],            // parameters passed to fill (may be 0)
-  randompack_rng *rng       // RNG handle
 );
 
 #endif

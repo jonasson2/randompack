@@ -504,7 +504,42 @@ static void test_mvn_shared_factorization(void) {
   randompack_free(rng);
 }
 
+// Exercise both sides of the small-matrix cutoff, including reused factors.
+static void test_mvn_products(void) {
+  enum { n = 33, maxd = 7 };
+  char *layouts[] = {"N", "T", "R"};
+  double mu[maxd], Sig[maxd*maxd], L[maxd*maxd], X[n*maxd], expected[n*maxd];
+  randompack_rng *rng = create_seeded_rng("x256++", 123);
+  randompack_rng *ref = create_seeded_rng("x256++", 123);
+  check_success(randompack_bitexact(ref, true), ref);
+  for (int d = 6; d <= maxd; d++) {
+    for (int j = 0; j < d; j++) {
+      mu[j] = (j - 2)*0.125;
+      for (int i = 0; i < d; i++) Sig[i + j*d] = i == j ? 1 : 0.25;
+    }
+    for (int singular = 0; singular <= 1; singular++) {
+      if (singular) {
+        for (int i = 0; i < d; i++) Sig[i] = Sig[i*d] = 0;
+      }
+      for (int t = 0; t < LEN(layouts); t++) {
+        int ldX = t == 0 ? n : d;
+        check_success(randompack_seed(123, 0, 0, ref), ref);
+        check_success(randompack_mvn(layouts[t], mu, Sig, d, n, expected, ldX, L,
+          ref), ref);
+        if (!singular) L[d] = NAN; // The unused upper triangle must be ignored.
+        check_success(randompack_seed(123, 0, 0, rng), rng);
+        check_success(randompack_mvn(layouts[t], mu, 0, d, n, X, ldX, L, rng), rng);
+        if (d == 6) xCheck(memcmp(X, expected, n*d*sizeof(double)) == 0);
+        else xCheck(almostEqual(X, expected, n*d));
+      }
+    }
+  }
+  randompack_free(ref);
+  randompack_free(rng);
+}
+
 void TestMvn(void) {
+  test_mvn_products();
   test_mvn_shared_factorization();
   test_check_covariance();
   test_mvn_zero_and_signed_factors();

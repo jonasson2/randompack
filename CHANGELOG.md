@@ -2,17 +2,18 @@
 
 ## [0.1.12] - 2026-12-06
 
-- Extend the generator's `bitexact` option to multivariate normal draws with
-  full-rank or singular covariance matrices. Samples agree bit for bit across
-  platforms and language interfaces when the generator settings, seed, inputs,
-  and sequence of calls match, including the draw order and number of vectors
-  per call.
-- Multivariate normal draws from singular and nearly singular covariance
-  matrices are now repeatable across platforms within floating-point rounding
-  tolerance in default mode. Randompack uses its own Cholesky routines to
-  compute the same factor and rank from identical inputs, with optimized BLAS
-  for the final multiplication. This can change draws and subsequent RNG
-  results for a fixed seed.
+- In bit-exact mode, multivariate normal draws are now bit-identical across
+  platforms and language interfaces for both nonsingular and singular
+  covariance matrices. This requires the same generator settings, seed,
+  inputs and sequence of calls, including the draw order and number of
+  vectors per call.
+- In default mode, multivariate normal draws are now reproducible across
+  platforms to within rounding error even for singular or nearly singular
+  covariance matrices. Randompack now uses its own Cholesky routines in
+  both modes to obtain the same factor and rank across platforms. In default
+  mode it still uses optimized BLAS for the final multiplication when the
+  dimension exceeds six. For a fixed seed, both the multivariate normal
+  draws and subsequent draws may differ from those in earlier versions.
 - Change Python's `Rng.mvn` to use the same draw order as R, Julia, and the
   default Fortran interface. The new C layout `'R'` writes each sample
   directly into a contiguous Python row. With a fixed seed,
@@ -20,18 +21,33 @@
   releases.
 - Fix multivariate normal draws into strided Fortran array sections and
   requests for zero draws in R, Julia, and Fortran.
-- Fix bit-exact draws in bundled Python and R builds and in the single-precision
-  normal rejection step on AVX-512 systems.
+- Fix bit-exactness discrepancies in bundled Python and R builds, in builds
+  with NVIDIA's C compiler (`nvc`), and in the single-precision normal
+  rejection step on AVX-512 systems. Single- and double-precision uniform
+  draws over arbitrary intervals now agree in bit-exact mode across builds
+  with and without FMA support.
 - Preserve the bit-exact and full-mantissa settings when saving RNG state.
   States saved by earlier releases still load with the receiving RNG's settings.
+  Earlier releases cannot load states saved by 0.1.12.
+- Add two public C functions, `randompack_version()` to report the loaded
+  library's version and `randompack_check_covariance()` to check covariance
+  matrices for symmetry and finite entries.
 - The Python and Julia MVN input checks now reject asymmetric and nonfinite
   covariance matrices.
-- Reduce R call overhead for continuous draws. Small univariate batches are
-  about twice as fast in benchmarks.
-- Reduce Python call overhead for univariate continuous draws. In benchmarks
-  with batches of 1 and 16, uniform and normal draws were about twice as fast
-  when returning a new array and 3–4 times as fast when filling a preallocated
-  array with `out=`.
+- Optimize the C, Fortran and Julia interfaces for small batches. This speeds
+  up single uniform and standard normal draws in C and Fortran and uniform,
+  normal and gamma draws in Julia.
+- Reduce call overhead in the R interface, in part by moving the RNG pointer
+  lookup into C. Small batches of univariate continuous draws are now about
+  twice as fast as in the previous version.
+- Reduce call overhead in the Python interface for small batches of univariate
+  continuous draws. In benchmarks with batches of 1 and 16, uniform and normal
+  draws are now about twice as fast as in the previous version when returning
+  a new array and 3–4 times as fast when filling a preallocated array with
+  `out=`.
+- Improve the benchmarking programs. The new C program `TimeMvn` times
+  multivariate normal draws. Python's `TimeDist.py` now accepts `-o` to
+  time draws into preallocated arrays.
 
 ## [0.1.11] - 2026-08-27
 

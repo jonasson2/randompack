@@ -122,87 +122,65 @@ static bool get_options(int argc, char **argv, char **engine, double *bench_time
   return true;
 }
 
-typedef enum {
-  U01,
-  UNIF,
-  NORM,
-  NORMAL,
-  LOGNORMAL,
-  SKEW_NORMAL,
-  GUMBEL,
-  PARETO,
-  EXP1,
-  EXP2,
-  GAMMA,
-  CHI2,
-  BETA,
-  T,
-  F,
-  WEIBULL
-} dist_id;
+typedef double (*distribution_timer)(int chunk, double bench_time, double params[3],
+                                     randompack_rng *rng);
 
 typedef struct {
-  dist_id id;
   char *name;
-  int nparam;
-  double param[3];
+  distribution_timer time_double;
+  distribution_timer time_float;
+  double params[3];
 } dist_spec;
 
-static bool fill_dist(double out[], int n, double param[], randompack_rng *rng) {
-  size_t len = (size_t)n;
-  switch ((dist_id)(int)param[0]) {
-    case U01:       return randompack_u01      (out, len,                     rng);
-    case UNIF:      return randompack_unif     (out, len, param[1], param[2], rng);
-    case NORM:      return randompack_norm     (out, len,                     rng);
-    case NORMAL:    return randompack_normal   (out, len, param[1], param[2], rng);
-    case LOGNORMAL: return randompack_lognormal(out, len, param[1], param[2], rng);
-    case SKEW_NORMAL:
-      return randompack_skew_normal(out, len, param[1], param[2], param[3], rng);
-    case GUMBEL:    return randompack_gumbel   (out, len, param[1], param[2], rng);
-    case PARETO:    return randompack_pareto   (out, len, param[1], param[2], rng);
-    case EXP1:      return randompack_exp      (out, len, param[1],           rng);
-    case EXP2:      return randompack_exp      (out, len, param[1],           rng);
-    case GAMMA:     return randompack_gamma    (out, len, param[1], param[2], rng);
-    case CHI2:      return randompack_chi2     (out, len, param[1],           rng);
-    case BETA:      return randompack_beta     (out, len, param[1], param[2], rng);
-    case T:         return randompack_t        (out, len, param[1],           rng);
-    case F:         return randompack_f        (out, len, param[1], param[2], rng);
-    case WEIBULL:   return randompack_weibull  (out, len, param[1], param[2], rng);
-  }
-  return false;
+static volatile double last_draw;
+
+// Specialize the timing loop so each iteration calls the sampler directly.
+#define DEFINE_TIMER(type, name, sample)                                          \
+static double bench_##name(int chunk, double bench_time, double params[3],        \
+                          randompack_rng *rng) {                                  \
+  type *buf;                                                                      \
+  type p1 = params[0], p2 = params[1], p3 = params[2];                            \
+  (void)p1; (void)p2; (void)p3;                                                   \
+  size_t len = chunk;                                                             \
+  TEST_ALLOC(buf, len);                                                           \
+  int reps = maxi(1, 1000000/chunk);                                              \
+  int64_t calls = 0;                                                              \
+  uint64_t start = clock_nsec();                                                  \
+  uint64_t deadline = start + (uint64_t)(bench_time*1e9);                         \
+  uint64_t end;                                                                   \
+  do {                                                                            \
+    for (int i = 0; i < reps; i++)                                                \
+      ASSERT(sample);                                                             \
+    calls += reps;                                                                \
+    end = clock_nsec();                                                           \
+  } while (end < deadline);                                                       \
+  last_draw = buf[len-1];                                                         \
+  FREE(buf);                                                                      \
+  return (end-start)/((double)calls*chunk);                                       \
 }
 
-static void fill_wrapper(double out[], int n, double param[], randompack_rng *rng) {
-  ASSERT(fill_dist(out, n, param, rng));
-}
+#define DEFINE_TIMERS(name, ...)                                                  \
+  DEFINE_TIMER(double, name, randompack_##name(buf, len, __VA_ARGS__))            \
+  DEFINE_TIMER(float, name##f, randompack_##name##f(buf, len, __VA_ARGS__))
 
-static bool fill_distf(float out[], int n, float param[], randompack_rng *rng) {
-  size_t len = (size_t)n;
-  switch ((dist_id)(int)param[0]) {
-    case U01:       return randompack_u01f      (out, len,                     rng);
-    case UNIF:      return randompack_uniff     (out, len, param[1], param[2], rng);
-    case NORM:      return randompack_normf     (out, len,                     rng);
-    case NORMAL:    return randompack_normalf   (out, len, param[1], param[2], rng);
-    case LOGNORMAL: return randompack_lognormalf(out, len, param[1], param[2], rng);
-    case SKEW_NORMAL:
-      return randompack_skew_normalf(out, len, param[1], param[2], param[3], rng);
-    case GUMBEL:    return randompack_gumbelf   (out, len, param[1], param[2], rng);
-    case PARETO:    return randompack_paretof   (out, len, param[1], param[2], rng);
-    case EXP1:      return randompack_expf      (out, len, param[1],           rng);
-    case EXP2:      return randompack_expf      (out, len, param[1],           rng);
-    case GAMMA:     return randompack_gammaf    (out, len, param[1], param[2], rng);
-    case CHI2:      return randompack_chi2f     (out, len, param[1],           rng);
-    case BETA:      return randompack_betaf     (out, len, param[1], param[2], rng);
-    case T:         return randompack_tf        (out, len, param[1],           rng);
-    case F:         return randompack_ff        (out, len, param[1], param[2], rng);
-    case WEIBULL:   return randompack_weibullf  (out, len, param[1], param[2], rng);
-  }
-  return false;
-}
+DEFINE_TIMERS(u01, rng)
+DEFINE_TIMERS(unif, p1, p2, rng)
+DEFINE_TIMERS(norm, rng)
+DEFINE_TIMERS(normal, p1, p2, rng)
+DEFINE_TIMERS(exp, p1, rng)
+DEFINE_TIMERS(lognormal, p1, p2, rng)
+DEFINE_TIMERS(skew_normal, p1, p2, p3, rng)
+DEFINE_TIMERS(gumbel, p1, p2, rng)
+DEFINE_TIMERS(pareto, p1, p2, rng)
+DEFINE_TIMERS(gamma, p1, p2, rng)
+DEFINE_TIMERS(beta, p1, p2, rng)
+DEFINE_TIMERS(chi2, p1, rng)
+DEFINE_TIMERS(t, p1, rng)
+DEFINE_TIMERS(f, p1, p2, rng)
+DEFINE_TIMERS(weibull, p1, p2, rng)
 
-static void fill_wrapperf(float out[], int n, float param[], randompack_rng *rng) {
-  ASSERT(fill_distf(out, n, param, rng));
-}
+#undef DEFINE_TIMERS
+#undef DEFINE_TIMER
 
 static void set_seed(randompack_rng *rng, int seed, bool have_seed, bool bitexact) {
   bool ok;
@@ -230,8 +208,6 @@ int main(int argc, char **argv) {
     print_help();
     return help ? 0 : 1;
   }
-#if defined(__linux__)
-#endif
   randompack_rng *rngd = randompack_create(engine);
   randompack_rng *rngf = randompack_create(engine);
   randompack_rng *rngd_fast = bitexact ? randompack_create(engine) : 0;
@@ -256,26 +232,28 @@ int main(int argc, char **argv) {
     }
   }
   warmup_cpu(warmup_time);
+#define DIST(name, label, ...) { label, bench_##name, bench_##name##f, { __VA_ARGS__ } }
   dist_spec dists[] = {
-    { U01,       "u01",            0, { 0, 0} },
-    { UNIF,      "unif(2,5)",      2, { 2, 5} },
-    { NORM,      "norm",           0, { 0, 0} },
-    { NORMAL,    "normal(2,3)",    2, { 2, 3} },
-    { EXP1,      "exp(1)",         1, { 1, 0} },
-    { EXP2,      "exp(2)",         1, { 2, 0} },
-    { LOGNORMAL, "lognormal(0,1)", 2, { 0, 1} },
-    { SKEW_NORMAL, "skew-normal(0,1,5)", 3, { 0, 1, 5 } },
-    { GUMBEL,    "gumbel(0,1)",    2, { 0, 1} },
-    { PARETO,    "pareto(1,2)",    2, { 1, 2} },
-    { GAMMA,     "gamma(2,3)",     2, { 2, 3} },
-    { GAMMA,     "gamma(0.5,2)",   2, { 0.5, 2} },
-    { BETA,      "beta(2,5)",      2, { 2, 5} },
-    { CHI2,      "chi2(5)",        1, { 5, 0} },
-    { T,         "t(10)",          1, {10, 0} },
-    { F,         "F(5,10)",        2, { 5,10} },
-    { WEIBULL,   "weibull(2,3)",   2, { 2, 3} },
-    { WEIBULL,   "weibull(3,4)",   2, { 3, 4} },
+    DIST(u01,         "u01",               0),
+    DIST(unif,        "unif(2,5)",         2, 5),
+    DIST(norm,        "norm",              0),
+    DIST(normal,      "normal(2,3)",       2, 3),
+    DIST(exp,         "exp(1)",            1),
+    DIST(exp,         "exp(2)",            2),
+    DIST(lognormal,   "lognormal(0,1)",    0, 1),
+    DIST(skew_normal, "skew-normal(0,1,5)", 0, 1, 5),
+    DIST(gumbel,      "gumbel(0,1)",       0, 1),
+    DIST(pareto,      "pareto(1,2)",       1, 2),
+    DIST(gamma,       "gamma(2,3)",        2, 3),
+    DIST(gamma,       "gamma(0.5,2)",      0.5, 2),
+    DIST(beta,        "beta(2,5)",         2, 5),
+    DIST(chi2,        "chi2(5)",           5),
+    DIST(t,           "t(10)",             10),
+    DIST(f,           "F(5,10)",           5, 10),
+    DIST(weibull,     "weibull(2,3)",      2, 3),
+    DIST(weibull,     "weibull(3,4)",      3, 4),
   };
+#undef DIST
   printf("engine:           %s\n", engine);
   printf("time per value:   ns/value\n");
   printf("warmup_time:      %.3f s\n", warmup_time);
@@ -287,34 +265,17 @@ int main(int argc, char **argv) {
   else
     printf("%-18s %8s %8s\n", "Distribution", "double", "float");
   for (int i = 0; i < LEN(dists); i++) {
-    double par[4];
-    par[0] = (double)dists[i].id;
-    par[1] = dists[i].param[0];
-    par[2] = dists[i].param[1];
-    par[3] = dists[i].param[2];
-    float parf[4];
-    parf[0] = (float)dists[i].id;
-    parf[1] = (float)dists[i].param[0];
-    parf[2] = (float)dists[i].param[1];
-    parf[3] = (float)dists[i].param[2];
-    double x[4];
-    float xf[4];
+    dist_spec *dist = &dists[i];
     set_seed(rngd, seed, have_seed, bitexact);
     set_seed(rngf, seed, have_seed, bitexact);
-    fill_dist(x, 4, par, rngd);
-    fill_distf(xf, 4, parf, rngf);
-    set_seed(rngd, seed, have_seed, bitexact);
-    set_seed(rngf, seed, have_seed, bitexact);
-    double nsd = time_double(chunk, bench_time, fill_wrapper, par, rngd);
-    double nsf = time_float(chunk, bench_time, fill_wrapperf, parf, rngf);
+    double nsd = dist->time_double(chunk, bench_time, dist->params, rngd);
+    double nsf = dist->time_float(chunk, bench_time, dist->params, rngf);
     double nsd_fast = 0;
     if (bitexact) {
       set_seed(rngd_fast, seed, have_seed, false);
-      fill_dist(x, 4, par, rngd_fast);
-      set_seed(rngd_fast, seed, have_seed, false);
-      nsd_fast = time_double(chunk, bench_time, fill_wrapper, par, rngd_fast);
+      nsd_fast = dist->time_double(chunk, bench_time, dist->params, rngd_fast);
     }
-    printf("%-18s", dists[i].name);
+    printf("%-18s", dist->name);
     if (bitexact)
       printf(" %8.*f %8.*f %7.2f %8.*f\n",
         digits, nsd, digits, nsd_fast, nsd_fast > 0 ? nsd/nsd_fast : 0,

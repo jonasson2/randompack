@@ -442,6 +442,8 @@ static int mvn_factor_width(int d, double L[], bool *lower) {
 static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
                      double X[], int ldX, double L[], randompack_rng *rng) {
   int width = d;
+  // For small dimensions the cost of calling library BLAS can dominate.
+  bool use_ref = rng->bitexact || d <= 6;
   bool Lalloc = false;
   bool trans = transp != 'N', lower = true;
   size_t matrix_size = (size_t)d*d;
@@ -495,32 +497,27 @@ static bool rand_mvn(char transp, double mu[], double Sig[], int d, size_t len,
       for (int i = 0; i < d; i++)
         rand_norm(X + (size_t)i*ldX, len, rng);
     }
-    mvn_trmm(trans, d, len, L, X, ldX, rng->bitexact);
+    mvn_trmm(trans, d, len, L, X, ldX, use_ref);
   }
   else {
     if (len > SIZE_MAX/width || !ALLOC(Z, len*width)) goto fail;
     if (lower) {
       // DGEMM reads both triangles. A reused lower factor can have an unset upper
       // triangle; factors computed from Sig already have zeros there.
-      if (!Sig && !rng->bitexact) {
+      if (!Sig && !use_ref) {
         if (!ALLOC(A, matrix_size)) goto fail;
         lacpy("L", d, d, L, d, A, d);
       }
       for (int j = 0; j < d; j++) rand_norm(Z + (size_t)j*len, len, rng);
     }
     else rand_norm(Z, len*width, rng);
-    if (lower && rng->bitexact) rp_ref_dtrmm_rows(d, (int)len, L, Z, X, ldX);
-    else mvn_gemm(transp, d, len, width, A ? A : L, Z, X, ldX, rng->bitexact);
+    if (lower && use_ref) rp_ref_dtrmm_rows(d, (int)len, L, Z, X, ldX);
+    else mvn_gemm(transp, d, len, width, A ? A : L, Z, X, ldX, use_ref);
     FREE(A);
     FREE(Z);
   }
   if (mu && width > 0) {
-    if (!rng->bitexact) {
-      int sample_stride = trans ? ldX : 1;
-      int dim_stride = trans ? 1 : ldX;
-      for (size_t i = 0; i < len; i++) axpy(d, 1, mu, 1, X + i*sample_stride, dim_stride);
-    }
-    else if (trans) {
+    if (trans) {
       for (size_t i = 0; i < len; i++) {
         double *x = X + i*ldX;
         for (int j = 0; j < d; j++) x[j] += mu[j];

@@ -109,7 +109,7 @@ ALWAYS_INLINE double draw_norm(randompack_rng *rng, int *w) {
   return x;
 }
 
-NEVER_INLINE void rand_norm(double *buf, size_t len, randompack_rng *rng) {
+NEVER_INLINE void rand_norm_bulk(double *buf, size_t len, randompack_rng *rng) {
   align64(rng);
   draw_raw_copy((uint8_t *)buf, len*sizeof(uint64_t), rng);
   int w = enter_u64_mode(rng);
@@ -126,6 +126,16 @@ NEVER_INLINE void rand_norm(double *buf, size_t len, randompack_rng *rng) {
     buf[i] = LIKELY(rabs < ki) ? x : norm_unlikely(rng, &w, x, idx, rabs, ki, sign);
   }
   exit_u64_mode(rng, w);
+}
+
+ALWAYS_INLINE void rand_norm(double *buf, size_t len, randompack_rng *rng) {
+  if (len == 1) {
+    int w = enter_u64_mode(rng);
+    *buf = draw_norm(rng, &w);
+    exit_u64_mode(rng, w);
+    return;
+  }
+  rand_norm_bulk(buf, len, rng);
 }
 
 //========================= exponential distribution ===========================

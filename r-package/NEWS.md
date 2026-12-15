@@ -10,6 +10,7 @@
 * Requesting zero multivariate normal draws returns a matrix with zero rows
   and leaves the generator at the same position in the stream.
 * Reduce call overhead for continuous draws. Small univariate batches are
-  about twice as fast in benchmarks.
+  about twice as fast in benchmarks, with additional savings from moving the
+  RNG pointer lookup into C.
 * Builds with NVIDIA's C compiler disable fused multiply-add operations in
   the bundled C library to preserve bit-exact results.

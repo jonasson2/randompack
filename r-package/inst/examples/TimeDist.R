@@ -89,18 +89,24 @@ cat(sprintf("Engine:    %s\n", engine))
 cat(sprintf("Chunk:     %d\n", chunk))
 cat(sprintf("Time/case: %.3f s\n", bench_time))
 
-time_dist = function(f, chunk, reps, bench_time) {
-  calls = 0
-  t0 = proc.time()[["elapsed"]]
-  while ((proc.time()[["elapsed"]] - t0) < bench_time) {
-    for (i in 1:reps) {
-      x = f()
-      sink = x[chunk]
+# Insert the quoted draw in the loop and compile it once before timing.
+# This retains normal method lookup, including rng$unif(chunk) in R6.
+time_dist = function(draw, chunk, reps, bench_time) {
+  measure <- compiler::cmpfun(eval(bquote(function(chunk, reps, bench_time) {
+    calls <- 0
+    t0 <- proc.time()[["elapsed"]]
+    repeat {
+      for (i in 1:reps) {
+        x <- .(draw)
+      }
+      calls <- calls + reps
+      elapsed <- proc.time()[["elapsed"]] - t0
+      if (elapsed >= bench_time) break
     }
-    calls = calls + reps
-  }
-  t1 = proc.time()[["elapsed"]]
-  1e9 * (t1 - t0) / (calls * chunk)
+    stopifnot(length(x) == chunk)
+    1e9 * elapsed / (calls * chunk)
+  })))
+  measure(chunk, reps, bench_time)
 }
 
 warmup = function(seconds) {
@@ -149,19 +155,19 @@ restore_rng <- function(case_seed) {
   rng$seed(case_seed)
 }
 
-run_case = function(name, f_base, f_rp, f_dqrng=NULL, use_dqset=FALSE) {
+run_case = function(name, draw_base, draw_rp, draw_dqrng=NULL, use_dqset=FALSE) {
   case_seed = draw_seed()
   restore_rng(case_seed)
-  rp_ns = time_dist(f_rp, chunk, reps, bench_time)
+  rp_ns = time_dist(draw_rp, chunk, reps, bench_time)
   restore_rng(case_seed)
-  base_ns = time_dist(f_base, chunk, reps, bench_time)
+  base_ns = time_dist(draw_base, chunk, reps, bench_time)
   factor_b = base_ns / rp_ns
-  if (is.null(f_dqrng)) {
+  if (is.null(draw_dqrng)) {
     dqrng_str = sprintf("%10s", "")
     factor_d_str = sprintf("%8s", "")
   } else {
     if (use_dqset) dqrng::dqset.seed(case_seed)
-    dqrng_ns = time_dist(f_dqrng, chunk, reps, bench_time)
+    dqrng_ns = time_dist(draw_dqrng, chunk, reps, bench_time)
     dqrng_str = sprintf("%10.2f", dqrng_ns)
     factor_d_str = sprintf("%8.2f", dqrng_ns / rp_ns)
   }
@@ -170,41 +176,41 @@ run_case = function(name, f_base, f_rp, f_dqrng=NULL, use_dqset=FALSE) {
 }
 
 run_case("u01",
-         function() runif(chunk),
-         function() rng$unif(chunk),
-         function() dqrng::dqrunif(chunk),
+         quote(runif(chunk)),
+         quote(rng$unif(chunk)),
+         quote(dqrng::dqrunif(chunk)),
          use_dqset=TRUE)
 
 run_case("unif(2,5)",
-         function() runif(chunk, min=2, max=5),
-         function() rng$unif(chunk, 2, 5),
-         function() dqrng::dqrunif(chunk, min=2, max=5),
+         quote(runif(chunk, min=2, max=5)),
+         quote(rng$unif(chunk, 2, 5)),
+         quote(dqrng::dqrunif(chunk, min=2, max=5)),
          use_dqset=TRUE)
 
 run_case("norm",
-         function() rnorm(chunk),
-         function() rng$normal(chunk),
-         function() dqrng::dqrnorm(chunk),
+         quote(rnorm(chunk)),
+         quote(rng$normal(chunk)),
+         quote(dqrng::dqrnorm(chunk)),
          use_dqset=TRUE)
 
 run_case("normal(2,3)",
-         function() rnorm(chunk, mean=2, sd=3),
-         function() rng$normal(chunk, 2, 3),
-         function() dqrng::dqrnorm(chunk, mean=2, sd=3),
+         quote(rnorm(chunk, mean=2, sd=3)),
+         quote(rng$normal(chunk, 2, 3)),
+         quote(dqrng::dqrnorm(chunk, mean=2, sd=3)),
          use_dqset=TRUE)
 
 run_case("exp(1)",
-         function() rexp(chunk, rate=1),
-         function() rng$exp(chunk, 1))
+         quote(rexp(chunk, rate=1)),
+         quote(rng$exp(chunk, 1)))
 
 run_case("exp(2)",
-         function() rexp(chunk, rate=1/2),
-         function() rng$exp(chunk, 2))
+         quote(rexp(chunk, rate=1/2)),
+         quote(rng$exp(chunk, 2)))
 
-run_case_rp_only = function(name, f_rp) {
+run_case_rp_only = function(name, draw_rp) {
   case_seed = draw_seed()
   restore_rng(case_seed)
-  rp_ns = time_dist(f_rp, chunk, reps, bench_time)
+  rp_ns = time_dist(draw_rp, chunk, reps, bench_time)
   dqrng_str = sprintf("%10s", "")
   factor_d_str = sprintf("%8s", "")
   cat(sprintf(rp_only_fmt,
@@ -212,42 +218,42 @@ run_case_rp_only = function(name, f_rp) {
 }
 
 run_case("lognormal(0,1)",
-         function() rlnorm(chunk, meanlog=0, sdlog=1),
-         function() rng$lognormal(chunk, 0, 1))
+         quote(rlnorm(chunk, meanlog=0, sdlog=1)),
+         quote(rng$lognormal(chunk, 0, 1)))
 
 run_case_rp_only("skew_norm(0,1,2)",
-                 function() rng$skew_normal(chunk, 0, 1, 2))
+                 quote(rng$skew_normal(chunk, 0, 1, 2)))
 
 run_case_rp_only("gumbel(0,1)",
-                 function() rng$gumbel(chunk, 0, 1))
+                 quote(rng$gumbel(chunk, 0, 1)))
 
 run_case_rp_only("pareto(1,2)",
-                 function() rng$pareto(chunk, 1, 2))
+                 quote(rng$pareto(chunk, 1, 2)))
 
 run_case("gamma(2,3)",
-         function() rgamma(chunk, shape=2, scale=3),
-         function() rng$gamma(chunk, 2, 3))
+         quote(rgamma(chunk, shape=2, scale=3)),
+         quote(rng$gamma(chunk, 2, 3)))
 
 run_case("beta(2,5)",
-         function() rbeta(chunk, shape1=2, shape2=5),
-         function() rng$beta(chunk, 2, 5))
+         quote(rbeta(chunk, shape1=2, shape2=5)),
+         quote(rng$beta(chunk, 2, 5)))
 
 run_case("chi2(5)",
-         function() rchisq(chunk, df=5),
-         function() rng$chi2(chunk, 5))
+         quote(rchisq(chunk, df=5)),
+         quote(rng$chi2(chunk, 5)))
 
 run_case("t(10)",
-         function() rt(chunk, df=10),
-         function() rng$t(chunk, 10))
+         quote(rt(chunk, df=10)),
+         quote(rng$t(chunk, 10)))
 
 run_case("F(5,10)",
-         function() rf(chunk, df1=5, df2=10),
-         function() rng$f(chunk, 5, 10))
+         quote(rf(chunk, df1=5, df2=10)),
+         quote(rng$f(chunk, 5, 10)))
 
 run_case("weibull(2,3)",
-         function() rweibull(chunk, shape=2, scale=3),
-         function() rng$weibull(chunk, 2, 3))
+         quote(rweibull(chunk, shape=2, scale=3)),
+         quote(rng$weibull(chunk, 2, 3)))
 
 run_case("weibull(3,4)",
-         function() rweibull(chunk, shape=3, scale=4),
-         function() rng$weibull(chunk, 3, 4))
+         quote(rweibull(chunk, shape=3, scale=4)),
+         quote(rng$weibull(chunk, 3, 4)))

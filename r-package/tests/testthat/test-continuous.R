@@ -16,6 +16,23 @@ test_that("normal returns numeric values with defaults", {
   expect_true(all(is.finite(x)))
 })
 
+test_that("univariate methods check the current RNG pointer", {
+  rng <- randompack_rng("pcg64")
+  rng$seed(123)
+  copy <- rng$duplicate()
+  draw <- rng$normal
+  expect_identical(draw(5), copy$normal(5))
+  ptr <- rng$ptr
+  rng$ptr <- NULL
+  expect_error(draw(1), "RNG is not initialized")
+  rng$ptr <- 1L
+  expect_error(draw(1), "invalid Randompack RNG pointer")
+  rng$ptr <- ptr
+  expect_identical(draw(5), copy$normal(5))
+  .Call(randompack_free_R, ptr)
+  expect_error(draw(1), "RNG pointer is NULL")
+})
+
 test_that("bit-exact univariate draws match the standalone C build", {
   rng <- randompack_rng("x256++simd", bitexact = TRUE)
   rng$seed(123)

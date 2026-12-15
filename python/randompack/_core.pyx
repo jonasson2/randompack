@@ -61,6 +61,20 @@ from ._core cimport (
 
 np.import_array()
 
+# Avoid a GIL handoff for short univariate draws. Longer batches can run in parallel.
+cdef enum:
+    GIL_LIMIT = 128
+
+cdef extern from "numpy/arrayobject.h":
+    object PyArray_Scalar(void *data, np.dtype descr, void *base)
+
+cdef np.dtype _scalar_f64 = np.dtype(np.float64)
+cdef np.dtype _scalar_f32 = np.dtype(np.float32)
+
+cdef union Scalar:
+    double d
+    float f
+
 _C_API = PyCapsule_New(<void *>randompack_python_api_table(),
                        RANDOMPACK_PYTHON_API_CAPSULE, NULL)
 
@@ -88,7 +102,7 @@ cdef inline void _out_check(randompack_rng *rng, object out, object dtype, objec
 
 cdef inline np.ndarray _prep_out_float(randompack_rng *rng, object out, object dtype,
                                        object size, void **ptr, size_t *n_elem,
-                                       bint *is_f64):
+                                       bint *is_f64, Scalar *value):
     cdef np.ndarray arr
     cdef object dt
     cdef np.npy_intp length
@@ -96,7 +110,16 @@ cdef inline np.ndarray _prep_out_float(randompack_rng *rng, object out, object d
     _out_check(rng, out, dtype, size)
     if out is None:
         if size is None:
-            size = 1
+            # Write into caller-owned storage and construct just the NumPy scalar.
+            is_f64[0] = True
+            if dtype is not None:
+                dt = np.dtype(dtype)
+                if dt != DTYPE_F32 and dt != DTYPE_F64:
+                    raise TypeError("dtype must be float32 or float64")
+                is_f64[0] = dt == DTYPE_F64
+            ptr[0] = value
+            n_elem[0] = 1
+            return None
         if dtype is None and PyLong_CheckExact(size) and 0 <= size <= PY_SSIZE_T_MAX:
             length = size
             arr = np.PyArray_SimpleNew(1, &length, np.NPY_FLOAT64)
@@ -143,6 +166,102 @@ cdef inline object _return_scalar(np.ndarray arr, object out, object size):
     if out is None and size is None:
         return arr[0]
     return arr
+
+cdef inline object _float_result(np.ndarray arr, Scalar *value, bint is_f64):
+    if arr is not None:
+        return arr
+    if is_f64:
+        return PyArray_Scalar(&value.d, _scalar_f64, NULL)
+    return PyArray_Scalar(&value.f, _scalar_f32, NULL)
+
+cdef inline bint _draw_unif(randompack_rng *rng, void *ptr, size_t n_elem,
+                            bint is_f64, double a, double b) noexcept nogil:
+    if is_f64:
+        if a == 0 and b == 1:
+            return randompack_u01(<double *>ptr, n_elem, rng)
+        return randompack_unif(<double *>ptr, n_elem, a, b, rng)
+    else:
+        if a == 0 and b == 1:
+            return randompack_u01f(<float *>ptr, n_elem, rng)
+        return randompack_uniff(<float *>ptr, n_elem, <float>a, <float>b, rng)
+
+cdef inline bint _draw_normal(randompack_rng *rng, void *ptr, size_t n_elem,
+                              bint is_f64, double mu, double sigma) noexcept nogil:
+    if is_f64:
+        if mu == 0 and sigma == 1:
+            return randompack_norm(<double *>ptr, n_elem, rng)
+        return randompack_normal(<double *>ptr, n_elem, mu, sigma, rng)
+    else:
+        if mu == 0 and sigma == 1:
+            return randompack_normf(<float *>ptr, n_elem, rng)
+        return randompack_normalf(<float *>ptr, n_elem, <float>mu, <float>sigma, rng)
+
+cdef inline bint _draw_exp(randompack_rng *rng, void *ptr, size_t n_elem, bint is_f64,
+                           double scale) noexcept nogil:
+    if is_f64:
+        return randompack_exp(<double *>ptr, n_elem, scale, rng)
+    return randompack_expf(<float *>ptr, n_elem, <float>scale, rng)
+
+cdef inline bint _draw_lognormal(randompack_rng *rng, void *ptr, size_t n_elem,
+                                 bint is_f64, double mu, double sigma) noexcept nogil:
+    if is_f64:
+        return randompack_lognormal(<double *>ptr, n_elem, mu, sigma, rng)
+    return randompack_lognormalf(<float *>ptr, n_elem, <float>mu, <float>sigma, rng)
+
+cdef inline bint _draw_gamma(randompack_rng *rng, void *ptr, size_t n_elem,
+                             bint is_f64, double shape, double scale) noexcept nogil:
+    if is_f64:
+        return randompack_gamma(<double *>ptr, n_elem, shape, scale, rng)
+    return randompack_gammaf(<float *>ptr, n_elem, <float>shape, <float>scale, rng)
+
+cdef inline bint _draw_beta(randompack_rng *rng, void *ptr, size_t n_elem,
+                            bint is_f64, double a, double b) noexcept nogil:
+    if is_f64:
+        return randompack_beta(<double *>ptr, n_elem, a, b, rng)
+    return randompack_betaf(<float *>ptr, n_elem, <float>a, <float>b, rng)
+
+cdef inline bint _draw_chi2(randompack_rng *rng, void *ptr, size_t n_elem,
+                            bint is_f64, double nu) noexcept nogil:
+    if is_f64:
+        return randompack_chi2(<double *>ptr, n_elem, nu, rng)
+    return randompack_chi2f(<float *>ptr, n_elem, <float>nu, rng)
+
+cdef inline bint _draw_t(randompack_rng *rng, void *ptr, size_t n_elem, bint is_f64,
+                         double nu) noexcept nogil:
+    if is_f64:
+        return randompack_t(<double *>ptr, n_elem, nu, rng)
+    return randompack_tf(<float *>ptr, n_elem, <float>nu, rng)
+
+cdef inline bint _draw_f(randompack_rng *rng, void *ptr, size_t n_elem, bint is_f64,
+                         double nu1, double nu2) noexcept nogil:
+    if is_f64:
+        return randompack_f(<double *>ptr, n_elem, nu1, nu2, rng)
+    return randompack_ff(<float *>ptr, n_elem, <float>nu1, <float>nu2, rng)
+
+cdef inline bint _draw_gumbel(randompack_rng *rng, void *ptr, size_t n_elem,
+                              bint is_f64, double mu, double beta) noexcept nogil:
+    if is_f64:
+        return randompack_gumbel(<double *>ptr, n_elem, mu, beta, rng)
+    return randompack_gumbelf(<float *>ptr, n_elem, <float>mu, <float>beta, rng)
+
+cdef inline bint _draw_pareto(randompack_rng *rng, void *ptr, size_t n_elem,
+                              bint is_f64, double xm, double alpha) noexcept nogil:
+    if is_f64:
+        return randompack_pareto(<double *>ptr, n_elem, xm, alpha, rng)
+    return randompack_paretof(<float *>ptr, n_elem, <float>xm, <float>alpha, rng)
+
+cdef inline bint _draw_weibull(randompack_rng *rng, void *ptr, size_t n_elem,
+                               bint is_f64, double shape, double scale) noexcept nogil:
+    if is_f64:
+        return randompack_weibull(<double *>ptr, n_elem, shape, scale, rng)
+    return randompack_weibullf(<float *>ptr, n_elem, <float>shape, <float>scale, rng)
+
+cdef inline bint _draw_skew_normal(randompack_rng *rng, void *ptr, size_t n_elem,
+                                   bint is_f64, double mu, double sigma, double alpha) noexcept nogil:
+    if is_f64:
+        return randompack_skew_normal(<double *>ptr, n_elem, mu, sigma, alpha, rng)
+    return randompack_skew_normalf(<float *>ptr, n_elem, <float>mu, <float>sigma,
+                                   <float>alpha, rng)
 
 cdef class Rng:
     """
@@ -748,23 +867,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                if a_d == 0 and b_d == 1:
-                    ok = randompack_u01(<double *>ptr, n_elem, self.ptr)
-                else:
-                    ok = randompack_unif(<double *>ptr, n_elem, a_d, b_d,
-                                         self.ptr)
-            else:
-                if a_d == 0 and b_d == 1:
-                    ok = randompack_u01f(<float *>ptr, n_elem, self.ptr)
-                else:
-                    ok = randompack_uniff(<float *>ptr, n_elem, <float>a_d,
-                                          <float>b_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_unif(self.ptr, ptr, n_elem, is_f64, a_d, b_d)
+        else:
+            with nogil:
+                ok = _draw_unif(self.ptr, ptr, n_elem, is_f64, a_d, b_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def normal(self, size=None, *, mu=0.0, sigma=1.0, out=None, dtype=None):
         """Draw samples from a normal distribution.
@@ -825,23 +937,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                if mu_d == 0 and sigma_d == 1:
-                    ok = randompack_norm(<double *>ptr, n_elem, self.ptr)
-                else:
-                    ok = randompack_normal(<double *>ptr, n_elem, mu_d,
-                                           sigma_d, self.ptr)
-            else:
-                if mu_d == 0 and sigma_d == 1:
-                    ok = randompack_normf(<float *>ptr, n_elem, self.ptr)
-                else:
-                    ok = randompack_normalf(<float *>ptr, n_elem, <float>mu_d,
-                                            <float>sigma_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_normal(self.ptr, ptr, n_elem, is_f64, mu_d, sigma_d)
+        else:
+            with nogil:
+                ok = _draw_normal(self.ptr, ptr, n_elem, is_f64, mu_d, sigma_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def exp(self, size=None, *, scale=1.0, out=None, dtype=None):
         """Draw samples from an exponential distribution.
@@ -893,15 +998,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_exp(<double *>ptr, n_elem, scale_d, self.ptr)
-            else:
-                ok = randompack_expf(<float *>ptr, n_elem, <float>scale_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_exp(self.ptr, ptr, n_elem, is_f64, scale_d)
+        else:
+            with nogil:
+                ok = _draw_exp(self.ptr, ptr, n_elem, is_f64, scale_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def lognormal(self, size=None, *, mu=0.0, sigma=1.0, out=None, dtype=None):
         """
@@ -951,17 +1057,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_lognormal(<double *>ptr, n_elem, mu_d, sigma_d,
-                                          self.ptr)
-            else:
-                ok = randompack_lognormalf(<float *>ptr, n_elem, <float>mu_d,
-                                           <float>sigma_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_lognormal(self.ptr, ptr, n_elem, is_f64, mu_d, sigma_d)
+        else:
+            with nogil:
+                ok = _draw_lognormal(self.ptr, ptr, n_elem, is_f64, mu_d, sigma_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def gamma(self, size=None, *, shape, scale=1.0, out=None, dtype=None):
         """
@@ -1013,17 +1118,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_gamma(<double *>ptr, n_elem, shape_d, scale_d,
-                                      self.ptr)
-            else:
-                ok = randompack_gammaf(<float *>ptr, n_elem, <float>shape_d,
-                                       <float>scale_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_gamma(self.ptr, ptr, n_elem, is_f64, shape_d, scale_d)
+        else:
+            with nogil:
+                ok = _draw_gamma(self.ptr, ptr, n_elem, is_f64, shape_d, scale_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def beta(self, size=None, *, a, b, out=None, dtype=None):
         """
@@ -1073,16 +1177,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_beta(<double *>ptr, n_elem, a_d, b_d, self.ptr)
-            else:
-                ok = randompack_betaf(<float *>ptr, n_elem, <float>a_d,
-                                      <float>b_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_beta(self.ptr, ptr, n_elem, is_f64, a_d, b_d)
+        else:
+            with nogil:
+                ok = _draw_beta(self.ptr, ptr, n_elem, is_f64, a_d, b_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def chi2(self, size=None, *, nu, out=None, dtype=None):
         """
@@ -1129,15 +1233,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_chi2(<double *>ptr, n_elem, nu_d, self.ptr)
-            else:
-                ok = randompack_chi2f(<float *>ptr, n_elem, <float>nu_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_chi2(self.ptr, ptr, n_elem, is_f64, nu_d)
+        else:
+            with nogil:
+                ok = _draw_chi2(self.ptr, ptr, n_elem, is_f64, nu_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def t(self, size=None, *, nu, out=None, dtype=None):
         """
@@ -1185,15 +1290,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_t(<double *>ptr, n_elem, nu_d, self.ptr)
-            else:
-                ok = randompack_tf(<float *>ptr, n_elem, <float>nu_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_t(self.ptr, ptr, n_elem, is_f64, nu_d)
+        else:
+            with nogil:
+                ok = _draw_t(self.ptr, ptr, n_elem, is_f64, nu_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def f(self, size=None, *, nu1, nu2, out=None, dtype=None):
         """
@@ -1243,16 +1349,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_f(<double *>ptr, n_elem, nu1_d, nu2_d, self.ptr)
-            else:
-                ok = randompack_ff(<float *>ptr, n_elem, <float>nu1_d,
-                                   <float>nu2_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_f(self.ptr, ptr, n_elem, is_f64, nu1_d, nu2_d)
+        else:
+            with nogil:
+                ok = _draw_f(self.ptr, ptr, n_elem, is_f64, nu1_d, nu2_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def gumbel(self, size=None, *, mu=0.0, beta=1.0, out=None, dtype=None):
         """
@@ -1303,17 +1409,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_gumbel(<double *>ptr, n_elem, mu_d, beta_d,
-                                       self.ptr)
-            else:
-                ok = randompack_gumbelf(<float *>ptr, n_elem, <float>mu_d,
-                                        <float>beta_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_gumbel(self.ptr, ptr, n_elem, is_f64, mu_d, beta_d)
+        else:
+            with nogil:
+                ok = _draw_gumbel(self.ptr, ptr, n_elem, is_f64, mu_d, beta_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def pareto(self, size=None, *, xm, alpha, out=None, dtype=None):
         """
@@ -1362,17 +1467,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_pareto(<double *>ptr, n_elem, xm_d, alpha_d,
-                                       self.ptr)
-            else:
-                ok = randompack_paretof(<float *>ptr, n_elem, <float>xm_d,
-                                        <float>alpha_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_pareto(self.ptr, ptr, n_elem, is_f64, xm_d, alpha_d)
+        else:
+            with nogil:
+                ok = _draw_pareto(self.ptr, ptr, n_elem, is_f64, xm_d, alpha_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def weibull(self, size=None, *, shape, scale=1.0, out=None, dtype=None):
         """
@@ -1421,17 +1525,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_weibull(<double *>ptr, n_elem, shape_d, scale_d,
-                                        self.ptr)
-            else:
-                ok = randompack_weibullf(<float *>ptr, n_elem, <float>shape_d,
-                                         <float>scale_d, self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_weibull(self.ptr, ptr, n_elem, is_f64, shape_d, scale_d)
+        else:
+            with nogil:
+                ok = _draw_weibull(self.ptr, ptr, n_elem, is_f64, shape_d, scale_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def skew_normal(self, size=None, *, mu=0.0, sigma=1.0, alpha, out=None, dtype=None):
         """
@@ -1484,18 +1587,16 @@ cdef class Rng:
         cdef size_t n_elem
         cdef void *ptr
         cdef bint ok, is_f64
-        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64)
-        with nogil:
-            if is_f64:
-                ok = randompack_skew_normal(<double *>ptr, n_elem, mu_d, sigma_d,
-                                            alpha_d, self.ptr)
-            else:
-                ok = randompack_skew_normalf(<float *>ptr, n_elem, <float>mu_d,
-                                             <float>sigma_d, <float>alpha_d,
-                                             self.ptr)
+        cdef Scalar value
+        arr = _prep_out_float(self.ptr, out, dtype, size, &ptr, &n_elem, &is_f64, &value)
+        if n_elem <= GIL_LIMIT:
+            ok = _draw_skew_normal(self.ptr, ptr, n_elem, is_f64, mu_d, sigma_d, alpha_d)
+        else:
+            with nogil:
+                ok = _draw_skew_normal(self.ptr, ptr, n_elem, is_f64, mu_d, sigma_d, alpha_d)
         if not ok:
             _raise_last_error(self.ptr)
-        return _return_scalar(arr, out, size)
+        return _float_result(arr, &value, is_f64)
 
     def mvn(self, size=None, Sigma=None, mu=None, out=None):
         """Draw samples from a multivariate normal distribution.

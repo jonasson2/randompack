@@ -1,3 +1,20 @@
+@inline function _standard_draw!(rng::RNG, x, n, ptr, msg)
+  rng.ptr == C_NULL && throw(ErrorException("RNG pointer is NULL"))
+  ok = GC.@preserve rng ccall(ptr, Bool, (Ptr{Float64}, Csize_t, RNGPtr),
+                               x, n, rng.ptr)
+  ok || _check_ok(ok, rng.ptr, msg)
+  return x
+end
+
+@inline function _gamma_draw!(rng::RNG, x, n, shape, scale)
+  rng.ptr == C_NULL && throw(ErrorException("RNG pointer is NULL"))
+  ok = GC.@preserve rng ccall(_gamma_ptr[], Bool,
+                               (Ptr{Float64}, Csize_t, Float64, Float64, RNGPtr),
+                               x, n, shape, scale, rng.ptr)
+  ok || _check_ok(ok, rng.ptr, "randompack_gamma failed")
+  return x
+end
+
 # -----------------------------------------------------------------------------
 # Distributions
 # -----------------------------------------------------------------------------
@@ -25,8 +42,15 @@ U1 = random_unif(rng, Float32, (10,10))
 # See also
 - random_unif!
 """
-random_unif(rng::RNG; a=0, b=1) =
-  _scalar_and_fill(rng, Float64, (r,x)->random_unif!(r, x; a=a, b=b))
+@inline function random_unif(rng::RNG; a=0, b=1)
+  a64 = Float64(a)
+  b64 = Float64(b)
+  !(a64 < b64) && throw(ArgumentError("require a < b"))
+  if a64 == 0 && b64 == 1
+    return _standard_draw!(rng, Ref{Float64}(), 1, _u01_ptr[], "randompack_u01 failed")[]
+  end
+  return _scalar_and_fill(rng, Float64, (r,x)->random_unif!(r, x; a=a64, b=b64))
+end
 
 random_unif(rng::RNG, dims::Int...; a=0, b=1) =
   _alloc_and_fill(rng, Float64, (r,x)->random_unif!(r, x; a=a, b=b), dims)
@@ -73,10 +97,13 @@ random_unif!(rng, B; a=2, b=5)    # sample from Uniform(2,5)
 # See also
 - random_unif
 """
-function random_unif!(rng::RNG, A::AbstractArray{Float64}; a=0, b=1)
+@inline function random_unif!(rng::RNG, A::AbstractArray{Float64}; a=0, b=1)
   a64 = Float64(a)
   b64 = Float64(b)
   !(a64 < b64) && throw(ArgumentError("require a < b"))
+  if A isa Array && a64 == 0 && b64 == 1
+    return _standard_draw!(rng, A, length(A), _u01_ptr[], "randompack_u01 failed")
+  end
   return _fill2!(rng, A, Val(:randompack_unif), a64, b64, "randompack_unif failed")
 end
 
@@ -111,8 +138,15 @@ random_normal!(rng, X; mu=1, sigma=0.5)
 - random_normal!
 """
 # scalar
-random_normal(rng::RNG; mu=0, sigma=1) =
-  _scalar_and_fill(rng, Float64, (r,x)->random_normal!(r, x; mu=mu, sigma=sigma))
+@inline function random_normal(rng::RNG; mu=0, sigma=1)
+  mu64 = Float64(mu)
+  sig64 = Float64(sigma)
+  !(sig64 > 0) && throw(ArgumentError("require sigma > 0"))
+  if mu64 == 0 && sig64 == 1
+    return _standard_draw!(rng, Ref{Float64}(), 1, _norm_ptr[], "randompack_norm failed")[]
+  end
+  return _scalar_and_fill(rng, Float64, (r,x)->random_normal!(r, x; mu=mu64, sigma=sig64))
+end
 
 random_normal(rng::RNG, dims::Int...; mu=0, sigma=1) =
   _alloc_and_fill(rng, Float64, (r,x)->random_normal!(r, x; mu=mu, sigma=sigma), dims)
@@ -160,10 +194,13 @@ random_normal!(rng, Y)                     # double precision standard normal
 # See also
 - random_normal
 """
-function random_normal!(rng::RNG, A::AbstractArray{Float64}; mu=0, sigma=1)
+@inline function random_normal!(rng::RNG, A::AbstractArray{Float64}; mu=0, sigma=1)
   mu64 = Float64(mu)
   sig64 = Float64(sigma)
   !(sig64 > 0) && throw(ArgumentError("require sigma > 0"))
+  if A isa Array && mu64 == 0 && sig64 == 1
+    return _standard_draw!(rng, A, length(A), _norm_ptr[], "randompack_norm failed")
+  end
   return _fill2!(rng, A, Val(:randompack_normal), mu64, sig64, "randompack_normal failed")
 end
 
@@ -471,8 +508,12 @@ Y = random_gamma(rng, Float32, (4,4); shape=2, scale=0.5)
 # See also
 - random_gamma!
 """
-random_gamma(rng::RNG; shape, scale=1) =
-  _scalar_and_fill(rng, Float64, (r,x)->random_gamma!(r, x; shape=shape, scale=scale))
+@inline function random_gamma(rng::RNG; shape, scale=1)
+  sh64 = Float64(shape)
+  sc64 = Float64(scale)
+  !(sh64 > 0 && sc64 > 0) && throw(ArgumentError("require shape > 0 and scale > 0"))
+  return _gamma_draw!(rng, Ref{Float64}(), 1, sh64, sc64)[]
+end
 
 random_gamma(rng::RNG, dims::Int...; shape, scale=1) =
   _alloc_and_fill(rng, Float64, (r,x)->random_gamma!(r, x; shape=shape, scale=scale),
@@ -524,10 +565,13 @@ random_gamma!(rng, B; shape=1, scale=2)
 # See also
 - random_gamma
 """
-function random_gamma!(rng::RNG, A::AbstractArray{Float64}; shape, scale=1)
+@inline function random_gamma!(rng::RNG, A::AbstractArray{Float64}; shape, scale=1)
   sh64 = Float64(shape)
   sc64 = Float64(scale)
   !(sh64 > 0 && sc64 > 0) && throw(ArgumentError("require shape > 0 and scale > 0"))
+  if A isa Array
+    return _gamma_draw!(rng, A, length(A), sh64, sc64)
+  end
   return _fill2!(rng, A, Val(:randompack_gamma), sh64, sc64, "randompack_gamma failed")
 end
 

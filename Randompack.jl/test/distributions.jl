@@ -283,3 +283,18 @@ end
     test_int_dist(random_int, random_int!; rng=rng, T=T, engine=engine)
   end
 end
+
+@testset "Scalar draws and one-element arrays" begin
+  for full in (false, true), exact in (false, true)
+    r = rng_create("x256++simd"; bitexact=exact, full_mantissa=full)
+    rng_seed!(r, 123)
+    s = Randompack.duplicate(r)
+    x = zeros(1)
+    for i in 1:256
+      @test random_unif(r) === only(random_unif!(s, x))
+      @test random_normal(r) === only(random_normal!(s, x))
+      @test random_gamma(r; shape=2) === only(random_gamma!(s, x; shape=2))
+    end
+    @test Randompack.serialize(r) == Randompack.serialize(s)
+  end
+end

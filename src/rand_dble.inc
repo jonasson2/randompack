@@ -111,7 +111,7 @@ ALWAYS_INLINE void rand_dble_4x53(double x[], size_t len, uint64_t u64[]) {
   }
 }
 
-ALWAYS_INLINE void rand_dble(double x[], size_t len, randompack_rng *rng) {
+NEVER_INLINE void rand_dble_bulk(double x[], size_t len, randompack_rng *rng) {
 #if defined(BUILD_AVX512)
   if (rng->cpu_has_avx512 && !rng->usefullmantissa) {
     rand_dble_avx512(x, len, rng);
@@ -141,6 +141,18 @@ ALWAYS_INLINE void rand_dble(double x[], size_t len, randompack_rng *rng) {
     i += take;
   }
   exit_u64_mode(rng, w);
+}
+
+ALWAYS_INLINE void rand_dble(double x[], size_t len, randompack_rng *rng) {
+  if (len == 1) {
+    int w = enter_u64_mode(rng);
+    uint64_t u = draw_u64(rng, &w);
+    if (rng->usefullmantissa) *x = U64_TO_DOUBLE(u);
+    else rand_dble_4x52(x, 1, &u);
+    exit_u64_mode(rng, w);
+    return;
+  }
+  rand_dble_bulk(x, len, rng);
 }
 
 ALWAYS_INLINE void rand_unif_neon(double x[], size_t len, double a, double b,

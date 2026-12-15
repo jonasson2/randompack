@@ -7,12 +7,16 @@
 #include "randompack.h"
 
 /* ---------- external pointer finalizer ---------- */
-static SEXP rng_tag(void){
-  return Rf_install("randompack_rng");
+static SEXP rng_tag;
+static SEXP rng_ptr_field;
+
+void randompack_init_R_symbols(void) {
+  rng_tag = Rf_install("randompack_rng");
+  rng_ptr_field = Rf_install("ptr");
 }
 
 randompack_rng *randompack_rng_from_R(SEXP ext) {
-  if (TYPEOF(ext) != EXTPTRSXP || R_ExternalPtrTag(ext) != rng_tag()) return 0;
+  if (TYPEOF(ext) != EXTPTRSXP || R_ExternalPtrTag(ext) != rng_tag) return 0;
   return R_ExternalPtrAddr(ext);
 }
 
@@ -74,7 +78,7 @@ SEXP randompack_create_R(SEXP engine, SEXP bitexact_) {
       Rf_error("%s", msg);
     }
   }
-  SEXP ext = R_MakeExternalPtr(rng, rng_tag(), R_NilValue);
+  SEXP ext = R_MakeExternalPtr(rng, rng_tag, R_NilValue);
   R_RegisterCFinalizerEx(ext, rng_finalizer, TRUE);
   return ext;
 }
@@ -140,7 +144,7 @@ SEXP randompack_duplicate_R(SEXP ext){
   char *err = randompack_last_error(out);
   if (err && err[0])
     Rf_error("%s", err);
-  SEXP ext_out = R_MakeExternalPtr(out, rng_tag(), R_NilValue);
+  SEXP ext_out = R_MakeExternalPtr(out, rng_tag, R_NilValue);
   R_RegisterCFinalizerEx(ext_out, rng_finalizer, TRUE);
   return ext_out;
 }
@@ -374,8 +378,18 @@ SEXP randompack_squares_set_key_R(SEXP ext, SEXP key_){
 }
 
 /* ---------- draws ---------- */
-SEXP randompack_unif_R(SEXP ext, SEXP n_, SEXP a_, SEXP b_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+static SEXP rng_draw_ptr(SEXP self) {
+  // Portable R6 objects have an empty parent environment.
+  SEXP ext = TYPEOF(self) == ENVSXP ? Rf_eval(rng_ptr_field, self) : self;
+  if (ext == R_NilValue) Rf_error("RNG is not initialized");
+  if (TYPEOF(ext) != EXTPTRSXP || R_ExternalPtrTag(ext) != rng_tag)
+    Rf_error("invalid Randompack RNG pointer");
+  return ext;
+}
+
+SEXP randompack_unif_R(SEXP self, SEXP n_, SEXP a_, SEXP b_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -390,12 +404,13 @@ SEXP randompack_unif_R(SEXP ext, SEXP n_, SEXP a_, SEXP b_){
     if (!msg) msg = "randompack_unif failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_normal_R(SEXP ext, SEXP n_, SEXP mu_, SEXP sigma_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_normal_R(SEXP self, SEXP n_, SEXP mu_, SEXP sigma_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -410,12 +425,13 @@ SEXP randompack_normal_R(SEXP ext, SEXP n_, SEXP mu_, SEXP sigma_){
     if (!msg) msg = "randompack_normal failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_skew_normal_R(SEXP ext, SEXP n_, SEXP mu_, SEXP sigma_, SEXP alpha_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_skew_normal_R(SEXP self, SEXP n_, SEXP mu_, SEXP sigma_, SEXP alpha_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -429,12 +445,13 @@ SEXP randompack_skew_normal_R(SEXP ext, SEXP n_, SEXP mu_, SEXP sigma_, SEXP alp
     if (!msg) msg = "randompack_skew_normal failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_lognormal_R(SEXP ext, SEXP n_, SEXP mu_, SEXP sigma_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_lognormal_R(SEXP self, SEXP n_, SEXP mu_, SEXP sigma_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -447,12 +464,13 @@ SEXP randompack_lognormal_R(SEXP ext, SEXP n_, SEXP mu_, SEXP sigma_){
     if (!msg) msg = "randompack_lognormal failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_gumbel_R(SEXP ext, SEXP n_, SEXP mu_, SEXP beta_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_gumbel_R(SEXP self, SEXP n_, SEXP mu_, SEXP beta_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -465,12 +483,13 @@ SEXP randompack_gumbel_R(SEXP ext, SEXP n_, SEXP mu_, SEXP beta_){
     if (!msg) msg = "randompack_gumbel failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_pareto_R(SEXP ext, SEXP n_, SEXP xm_, SEXP alpha_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_pareto_R(SEXP self, SEXP n_, SEXP xm_, SEXP alpha_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -483,12 +502,13 @@ SEXP randompack_pareto_R(SEXP ext, SEXP n_, SEXP xm_, SEXP alpha_){
     if (!msg) msg = "randompack_pareto failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_exp_R(SEXP ext, SEXP n_, SEXP scale_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_exp_R(SEXP self, SEXP n_, SEXP scale_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -500,12 +520,13 @@ SEXP randompack_exp_R(SEXP ext, SEXP n_, SEXP scale_){
     if (!msg) msg = "randompack_exp failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_gamma_R(SEXP ext, SEXP n_, SEXP shape_, SEXP scale_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_gamma_R(SEXP self, SEXP n_, SEXP shape_, SEXP scale_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -518,12 +539,13 @@ SEXP randompack_gamma_R(SEXP ext, SEXP n_, SEXP shape_, SEXP scale_){
     if (!msg) msg = "randompack_gamma failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_chi2_R(SEXP ext, SEXP n_, SEXP nu_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_chi2_R(SEXP self, SEXP n_, SEXP nu_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -535,12 +557,13 @@ SEXP randompack_chi2_R(SEXP ext, SEXP n_, SEXP nu_){
     if (!msg) msg = "randompack_chi2 failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_beta_R(SEXP ext, SEXP n_, SEXP a_, SEXP b_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_beta_R(SEXP self, SEXP n_, SEXP a_, SEXP b_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -553,12 +576,13 @@ SEXP randompack_beta_R(SEXP ext, SEXP n_, SEXP a_, SEXP b_){
     if (!msg) msg = "randompack_beta failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_t_R(SEXP ext, SEXP n_, SEXP nu_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_t_R(SEXP self, SEXP n_, SEXP nu_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -570,12 +594,13 @@ SEXP randompack_t_R(SEXP ext, SEXP n_, SEXP nu_){
     if (!msg) msg = "randompack_t failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_f_R(SEXP ext, SEXP n_, SEXP nu1_, SEXP nu2_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_f_R(SEXP self, SEXP n_, SEXP nu1_, SEXP nu2_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -588,12 +613,13 @@ SEXP randompack_f_R(SEXP ext, SEXP n_, SEXP nu1_, SEXP nu2_){
     if (!msg) msg = "randompack_f failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
-SEXP randompack_weibull_R(SEXP ext, SEXP n_, SEXP shape_, SEXP scale_){
-  randompack_rng *rng = (randompack_rng *)R_ExternalPtrAddr(ext);
+SEXP randompack_weibull_R(SEXP self, SEXP n_, SEXP shape_, SEXP scale_){
+  SEXP ext = PROTECT(rng_draw_ptr(self));
+  randompack_rng *rng = R_ExternalPtrAddr(ext);
   if (!rng) Rf_error("RNG pointer is NULL");
   int n = Rf_asInteger(n_);
   if (n < 0) Rf_error("n must be non-negative");
@@ -606,7 +632,7 @@ SEXP randompack_weibull_R(SEXP ext, SEXP n_, SEXP shape_, SEXP scale_){
     if (!msg) msg = "randompack_weibull failed";
     Rf_error("%s", msg);
   }
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 

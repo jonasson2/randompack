@@ -210,9 +210,10 @@ in `build/src` before starting Julia.
     build/benchmark/TimeMvn -d 64 -r 32 -n 1024 -l N  # rank-deficient covariance
 
 `TimeMvn` times covariance factorization, sampling with a saved factor, and the
-two operations together. It reports the median time in microseconds per call
-in default and bit-exact modes. For comparisons, use the same release build,
-engine, output layout, and number of BLAS threads.
+two operations together. Each run reports one measurement in microseconds per
+call for each operation in default and bit-exact modes. Repeat the program to
+estimate variability. For comparisons, use the same release build, engine,
+output layout, and number of BLAS threads.
 
 ## EXTRA TESTING
     scripts/run-test-variants.sh  # Run built-in BLAS, no128, and nosimd variants
