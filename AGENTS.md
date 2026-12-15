@@ -36,6 +36,21 @@ ARCHITECTURE
 - Meson/Ninja drive builds
 
 ---------------------------
+COMMITS AND PUSHES
+---------------------------
+- In the maintainer's checkout, commit and push completed work at a natural
+  stopping point when five or more files have changed, four hours have elapsed
+  since the last commit, or a substantial feature or fix is complete.
+- Review the diff and include related edits by the user. Leave out unrelated
+  changes, unfinished work and build artifacts. After C changes, run
+  scripts/syncpy.sh and scripts/syncR.sh before testing.
+- Run scripts/test-all.sh -q before each commit. Resolve failures before
+  committing. If blocked, report what failed and leave the changes local.
+- Use a descriptive commit message, push to the current branch's upstream
+  without force, and briefly report the commit. No separate confirmation is
+  needed unless the user requests it.
+
+---------------------------
 OUTPUT
 ---------------------------
 - Keep responses concise, technical, and style-compliant.  

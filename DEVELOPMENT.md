@@ -159,6 +159,27 @@ Randompack 0.1.12 or later.
     > library(randompack)              # load into session
 
 ## NORMAL TESTING
+
+From the repository root, after setting up the Meson build, the editable
+Python installation and the R and Julia test dependencies, run
+
+    scripts/test-all.sh -q             # quick checks before committing
+    scripts/test-all.sh                # standard checks
+    scripts/test-all.sh -c             # comprehensive checks
+
+All three modes run the same Fortran, Python and Julia tests. Quick mode
+uses smaller C samples, runs R's testthat suite locally and starts Julia
+with minimal compilation. Standard and comprehensive modes run
+`R CMD build` and `R CMD check` under `build/r-check` and use normal Julia
+compilation. Comprehensive mode increases the C statistical sample sizes
+twentyfold and also tests the small-buffer build when enabled.
+
+The script uses the active Python environment or the checkout's `.venv`
+when available. After changing C sources, run `scripts/syncpy.sh` and
+`scripts/syncR.sh` before testing.
+
+### Individual tests
+
     meson test -C build --print-errorlogs  # run Meson tests for C and Fortran
     build/tests/RunTests -v            # run C tests in verbose mode
     build/tests/RunTests -h            # show help for test runner
@@ -178,16 +199,18 @@ Randompack 0.1.12 or later.
     > install.packages("testthat")     # first time only
     > testthat::test_local()           # run quick testthat tests
 
-    cd Randompack.jl                   # enter Julia folder
-    export JULIA_PROJECT=.             # unless set in .zshrc/.bashrc
-    julia test/runtests.jl             # run the Julia tests
+    cd <project-root>
+    scripts/test-julia.sh              # run all Julia tests with minimal compilation
+    scripts/test-julia.sh --full       # use normal Julia compilation
+
+The Julia script runs the same tests with either compilation setting.
+It uses `--compile=min -O0` by default and prefers the shared library in
+`build/src`. Set `RANDOMPACK_LIB` to an absolute path to override it.
 
 The Python, R, Julia and Fortran tests compare bit-exact multivariate normal
 samples and the next eight bytes from the generator with the reference in
 `tests/TestBitexact.c`. They also check a rank-two covariance for which fusing
-a multiply and an add changes the result. To run the Julia tests against a
-local build, set `RANDOMPACK_LIB` to the absolute path of the shared library
-in `build/src` before starting Julia.
+a multiply and an add changes the result.
 
 ## BENCHMARKING
     cd <project-root>/build/examples   # enter build folder
@@ -217,7 +240,6 @@ output layout, and number of BLAS threads.
 
 ## EXTRA TESTING
     scripts/run-test-variants.sh  # Run built-in BLAS, no128, and nosimd variants
-    scripts/test-all.sh           # Run tests for all language interfaces
 
 The built-in BLAS variant also checks that the bundled BLAS and LAPACK routines
 are not exported from the shared library.
