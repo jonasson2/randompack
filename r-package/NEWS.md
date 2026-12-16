@@ -1,3 +1,8 @@
+# randompack (development version)
+
+* Fix undefined shifts of negative exponents in the exponential functions
+  used for bit-exact lognormal draws.
+
 # randompack 0.1.12
 
 * `rng$mvn()` now produces bit-exact draws for full-rank and singular

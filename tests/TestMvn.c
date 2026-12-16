@@ -398,7 +398,7 @@ static void test_mvn_bad_args(void) {
   check_failure(ok, rng);
 
   // Sanity check: valid calls must still succeed after failures
-  ok = randompack_mvn("N", mu, Sig, d, n, X, d, L, rng);
+  ok = randompack_mvn("N", mu, Sig, d, n, X, n, L, rng);
   check_success(ok, rng);
   ok = randompack_mvn("T", mu, Sig, d, n, X, d, 0, rng);
   check_success(ok, rng);

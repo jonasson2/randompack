@@ -279,9 +279,9 @@ ALWAYS_INLINE double openlibm_exp(double x)
   /* x is now in primary range */
   t  = x*x;
   if(k >= -1021)
-    INSERT_WORDS(twopk,0x3ff00000+(k<<20), 0);
+    INSERT_WORDS(twopk,(1023 + k) << 20, 0);
   else
-    INSERT_WORDS(twopk,0x3ff00000+((k+1000)<<20), 0);
+    INSERT_WORDS(twopk,(1023 + k + 1000) << 20, 0);
   c  = x - t*(P1+t*(P2+t*(P3+t*(P4+t*P5))));
   if(k==0) 	return one-((x*c)/(c-2.0)-x); 
   else 		y = one-((lo-(x*c)/(2.0-c))-hi);
@@ -489,9 +489,9 @@ ALWAYS_INLINE float openlibm_expf(float x)
   /* x is now in primary range */
   t  = x*x;
   if(k >= -125)
-    SET_FLOAT_WORD(twopk,0x3f800000+(k<<23));
+    SET_FLOAT_WORD(twopk,(127 + k) << 23);
   else
-    SET_FLOAT_WORD(twopk,0x3f800000+((k+100)<<23));
+    SET_FLOAT_WORD(twopk,(127 + k + 100) << 23);
   c  = x - t*(P1_f+t*P2_f);
   if(k==0) 	return one_f-((x*c)/(c-(float)2.0f)-x);
   else 		y = one_f-((lo-(x*c)/((float)2.0f-c))-hi);

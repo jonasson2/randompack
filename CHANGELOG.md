@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix undefined shifts of negative exponents in the exponential functions
+  used for bit-exact lognormal draws.
+
 ## [0.1.12] - 2026-12-16
 
 - In bit-exact mode, multivariate normal draws are now bit-identical across

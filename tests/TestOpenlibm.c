@@ -13,6 +13,7 @@ static bool is_near(double a, double b, double tol) {
 }
 
 static void test_exp(void) {
+  xCheck(openlibm_exp(-744) == 2*DBL_TRUE_MIN);
   double x[] = {-20, -10, -5, -2, -1, -0.1, 0, 0.1, 1, 2, 5, 10};
   double tol = 1e-12;
   for (int i = 0; i < LEN(x); i++) {
@@ -23,6 +24,7 @@ static void test_exp(void) {
 }
 
 static void test_expf(void) {
+  xCheck(openlibm_expf(-103) == FLT_TRUE_MIN);
   float x[] = {-20, -10, -5, -2, -1, -0.1f, 0, 0.1f, 1, 2, 5, 10};
   for (int i = 0; i < LEN(x); i++) {
     float a = openlibm_expf(x[i]);
