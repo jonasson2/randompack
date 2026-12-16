@@ -14,6 +14,19 @@ esac
 echo RUNNING C AND FORTRAN TESTS
 meson test -C build --setup "$setup" --print-errorlogs
 
+if [ "$setup" = comprehensive ]; then
+  echo RUNNING C TESTS WITH ADDRESS AND UNDEFINED BEHAVIOR SANITIZERS
+  san_dir=build/sanitizers
+  if [ ! -f "$san_dir/build.ninja" ]; then
+    meson setup "$san_dir" --buildtype=debugoptimized \
+      -Db_sanitize=address,undefined -Db_lundef=false \
+      -Dbuild_examples=false -Dbuild_benchmarks=false \
+      -Dbuild_fortran_interface=false -Dbuild_buf8_tests=false
+  fi
+  UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}halt_on_error=1" \
+    meson test -C "$san_dir" normal-tests --print-errorlogs
+fi
+
 echo RUNNING PYTHON TESTS
 (
   if [ -z "${VIRTUAL_ENV:-}${CONDA_PREFIX:-}" ] && [ -x .venv/bin/python ]; then

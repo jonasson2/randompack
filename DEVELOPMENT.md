@@ -173,6 +173,9 @@ with minimal compilation. Standard and comprehensive modes run
 `R CMD build` and `R CMD check` under `build/r-check` and use normal Julia
 compilation. Comprehensive mode increases the C statistical sample sizes
 twentyfold and also tests the small-buffer build when enabled.
+It also runs the standard C suite with AddressSanitizer and
+UndefinedBehaviorSanitizer in a separate build under `build/sanitizers`.
+This requires a compiler with both sanitizers and their runtime libraries.
 
 The script uses the active Python environment or the checkout's `.venv`
 when available. After changing C sources, run `scripts/syncpy.sh` and
