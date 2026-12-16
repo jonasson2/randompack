@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.12] - 2026-12-06
+## [0.1.12] - 2026-12-16
 
 - In bit-exact mode, multivariate normal draws are now bit-identical across
   platforms and language interfaces for both nonsingular and singular
