@@ -1,7 +1,7 @@
 using BinaryBuilder, Pkg
 
 name = "Randompack"
-version = v"0.1.12"
+version = v"0.1.13"
 
 # Resolve the tagged C release when running this recipe in the Randompack checkout.
 release_ref = "refs/tags/v$(version)^{commit}"

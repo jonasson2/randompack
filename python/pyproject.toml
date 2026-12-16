@@ -13,7 +13,7 @@ build-backend = "mesonpy"
 
 [project]
 name = "randompack"
-version = "0.1.12"
+version = "0.1.13"
 description = "Random number generation with multiple engines and optional bit-exact sampling across platforms"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

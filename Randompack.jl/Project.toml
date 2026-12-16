@@ -1,6 +1,6 @@
 name = "Randompack"
 uuid = "253386b1-9842-41af-b678-bbe31787c5e9"
-version = "0.1.12"
+version = "0.1.13"
 
 [deps]
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
@@ -11,7 +11,7 @@ Randompack_jll = "5c24137f-ff18-52c9-a23f-97a498cab286"
 [compat]
 julia = "1.10"
 Distributions = "0.25"
-Randompack_jll = "0.1.12"
+Randompack_jll = "0.1.13"
 
 [extras]
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"

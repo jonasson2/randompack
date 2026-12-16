@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.13] - 2026-12-16
 
 - Fix undefined shifts of negative exponents in the exponential functions
   used for bit-exact lognormal draws.
