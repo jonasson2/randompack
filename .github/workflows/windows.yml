@@ -12,6 +12,7 @@ jobs:
     env:
       CIBW_ARCHS_WINDOWS: AMD64
       CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-* cp314-*"
+      CIBW_CONFIG_SETTINGS_WINDOWS: "setup-args=--vsenv setup-args=-Dblas=builtin"
 
     steps:
       - uses: actions/checkout@v4
