@@ -12,9 +12,10 @@ with SHA-256
 
 - macOS 15.7.4 (arm64), R 4.5.2: `R CMD check --as-cran` passed
   with 0 errors, 0 warnings, and 0 notes. HTML validation used HTML Tidy 5.
-- The identical tarball was uploaded to win-builder for Windows R-release
-  and R-devel on 15 December 2026. Both uploads were accepted; results
-  are pending.
+- Windows R-release 4.6.2 (win-builder): 0 errors, 0 warnings, and 0 notes.
+- Windows R-devel (2026-12-14 r91093, win-builder): 0 errors, 0 warnings,
+  and 0 notes. Both Windows checks used the identical tarball and returned
+  Status: OK on 16 December 2026.
 
 ## Reverse dependencies
 
