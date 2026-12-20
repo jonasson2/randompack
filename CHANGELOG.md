@@ -3,7 +3,9 @@
 ## [Unreleased]
 
 - The release guide and scripts now cover registry and PR checks, resumable
-  version updates, tagged wheel builds and verification of Python uploads.
+  version updates, tagged wheel builds and protected Python and R checksums.
+- Python release checks compare all files with TestPyPI and PyPI, identify
+  missing uploads and test fresh installs from source and both indexes.
 - Source synchronization now detects changes even when file sizes and
   timestamps match.
 

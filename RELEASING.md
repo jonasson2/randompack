@@ -22,21 +22,22 @@ the example version. Use the remote for jonasson2/randompack as `upstream`.
     tools="$out/tools/bin/python"
     mkdir -p "$out"
 
-Check the handoff, local changes, tags, release drafts, Actions runs and open
-PRs before repeating any work. Verify that the remote points to the right repo.
+Find the [handoff](#handoff) in the designated private record or project
+issues. Check the remote, local changes, tags, drafts, runs and open PRs.
 
     git remote -v
-    gh auth status
-    git fetch "$upstream" main --tags
-    scripts/release-status.sh --version "$version"
-    git ls-remote --tags "$upstream" "refs/tags/$tag" "refs/tags/$tag^{}"
+    gh auth status &&
+    gh issue list -R "$repo" --state all --search "in:title Release $tag" &&
+    git fetch "$upstream" main --tags &&
+    scripts/release-status.sh --version "$version" &&
+    git ls-remote --tags "$upstream" "refs/tags/$tag" "refs/tags/$tag^{}" &&
     gh release list -R "$repo" --limit 20
 
-The status command is read-only. It reports published versions, open packaging
-PRs and build results. A missing local tag is normal before tagging. Resolve
-unknown results before acting on that channel. Check CRAN correspondence,
-TestPyPI and the shared candidate files separately. A registry can lag behind
-a submission. Stop if local, upstream or recorded commits disagree.
+Status is read-only. A missing local tag is normal before tagging. Resolve
+failed or unknown checks before acting on that channel. Restore shared files
+in `$out`. Stop if local, upstream or recorded commits disagree. Check
+TestPyPI, maintainer mail and [CRAN incoming](https://cran.r-project.org/incoming/)
+before repeating work. Registries can lag behind submissions.
 
 | State | Next step |
 | --- | --- |
@@ -49,7 +50,7 @@ a submission. Stop if local, upstream or recorded commits disagree.
 
 ## First time setup
 
-Use Linux or macOS with a POSIX shell, Git, rsync, Python 3.10+ with venv
+Use Linux or macOS with a POSIX shell, Git, rsync, curl, Python 3.10+ with venv
 and the GitHub CLI. Sign in with `gh auth login`. For local checks follow
 [DEVELOPMENT.md](DEVELOPMENT.md) for the Meson build, editable Python
 installation, R dependencies and Julia. Keep credentials in a credential
@@ -67,6 +68,8 @@ manager or the service's secret store.
 
 For a new release start with a clean working tree on current main.
 
+    git pull --ff-only "$upstream" main &&
+    changes=$(git status --porcelain) && test -z "$changes" &&
     scripts/set_version.sh "$version"
 
 This updates the metadata, Meson files, BinaryBuilder recipe and public
@@ -76,14 +79,15 @@ fields at the original or requested version. Investigate any third version.
 
 Set the minimum `Randompack_jll` in `Randompack.jl/Project.toml` to the first
 binary providing the required API and fixes. Until that JLL is available,
-[use the local build](DEVELOPMENT.md#julia) for tests. Update CHANGELOG.md
-and r-package/NEWS.md. Regenerate changed R docs from r-package with
+[use the local build](DEVELOPMENT.md#julia) for tests. Move the unreleased
+notes under `## [X.Y.Z] - YYYY-MM-DD` in CHANGELOG.md and update
+r-package/NEWS.md. Regenerate changed R docs from r-package with
 `devtools::document()` and `devtools::build_readme()`. Refresh the editable
 Python install and review the diff.
 
-    python3 scripts/release.py check
-    scripts/test-all.sh -c
-    git diff --check
+    python3 scripts/release.py check &&
+    scripts/test-all.sh -c &&
+    git diff --check &&
     scripts/test-all.sh -q
 
 Commit and push the reviewed changes. Confirm the release commit has reached
@@ -95,44 +99,50 @@ Set `commit` to the reviewed SHA (`commit=$(git rev-parse HEAD)` if still at
 that commit). Check ancestry, version and notes. Stop on any failed check
 or empty notes.
 
-    git fetch "$upstream" main
-    git merge-base --is-ancestor "$commit" FETCH_HEAD
-    test "$(git show "$commit:VERSION")" = "$version"
-    git show "$commit:CHANGELOG.md" | awk -v h="[$version]" '
-      /^## / {show = ($2 == h); next} show' > "$out/notes.md"
+    git fetch "$upstream" main &&
+    git merge-base --is-ancestor "$commit" FETCH_HEAD &&
+    candidate=$(git show "$commit:VERSION") && test "$candidate" = "$version" &&
+    notes=$(git show "$commit:CHANGELOG.md") &&
+    printf '%s\n' "$notes" | awk -v h="[$version]" '
+      /^## / {show = ($2 == h); next} show' > "$out/notes.md" &&
+    grep -q '[^[:space:]]' "$out/notes.md" &&
     cat "$out/notes.md"
 
-Run only the missing steps. For an existing tag, verify that
-`git rev-parse "refs/tags/$tag^{commit}"` equals `$commit`. Never move a tag.
+Skip tag creation or push if already done. Always check both tag commits
+against the tested SHA before publishing. Never move a tag.
 
-    git tag -a "$tag" "$commit" -m "Randompack $version"
-    git push "$upstream" "refs/tags/$tag"
+    git tag -a "$tag" "$commit" -m "Randompack $version" &&
+    tagged=$(git rev-parse "refs/tags/$tag^{commit}") && test "$tagged" = "$commit" &&
+    git push --no-follow-tags "$upstream" "refs/tags/$tag" &&
+    remote=$(gh api "repos/$repo/commits/refs/tags/$tag" --jq .sha) &&
+    test "$remote" = "$commit" &&
     gh release create "$tag" -R "$repo" --verify-tag \
       --title "Randompack $version" --notes-file "$out/notes.md"
 
-For an existing draft use `gh release edit "$tag" -R "$repo" --draft=false --verify-tag`
-in place of creation. Publication triggers all five wheel workflows.
-Release fixes under a new version.
+For a reviewed draft replace only the last command with
+`gh release edit "$tag" -R "$repo" --draft=false --verify-tag`.
+Publication triggers all five wheel workflows. Release fixes under a new version.
 
 ## Tagged source
 
-Create the worktree once. Reuse it only after checking the commit, VERSION
-and clean status against the handoff. Keep running commands from main.
+Set `commit` to the full tested SHA from the handoff. Skip the first line
+if the worktree exists. Run all checks from main.
 
-    git worktree add --detach "$src" "refs/tags/$tag"
-    git rev-parse "refs/tags/$tag^{commit}"
-    git -C "$src" rev-parse HEAD
-    cat "$src/VERSION"
-    git -C "$src" status --short
+    git worktree add --detach "$src" "refs/tags/$tag" &&
+    tagged=$(git rev-parse "refs/tags/$tag^{commit}") && test "$tagged" = "$commit" &&
+    head=$(git -C "$src" rev-parse HEAD) && test "$head" = "$commit" &&
+    candidate=$(cat "$src/VERSION") && test "$candidate" = "$version" &&
+    changes=$(git -C "$src" status --porcelain) && test -z "$changes"
 
-The following channels can proceed independently. Preserve the exact files
-and check results as described under [Handoff](#handoff).
+The channels below can proceed independently. Before the first Python
+or R upload, save and verify the checked files and their manifest in
+shared storage and record the location in the [handoff](#handoff).
 
 ## Python wheels and PyPI
 
-    python3 -m venv "$out/tools"
-    "$tools" -m pip install -U build twine
-    gh run list -R "$repo" --branch "$tag" --commit "$(git -C "$src" rev-parse HEAD)"
+    python3 -m venv "$out/tools" &&
+    "$tools" -m pip install -U build twine &&
+    gh run list -R "$repo" --branch "$tag" --commit "$commit"
 
 Inspect failures with `gh run view RUN_ID -R "$repo" --log-failed` and retry
 failed jobs with `gh run rerun RUN_ID -R "$repo" --failed`. For expired
@@ -140,68 +150,95 @@ artifacts or an interrupted dispatch, check the runs first and request just
 the missing workflows, e.g. `scripts/wheel-build.sh --version "$version" linux-arm`.
 Omitting names dispatches all five. Each successful request is printed.
 
-For a new candidate, download and check the full set. After interruption,
-reuse completed downloads and builds. If SHA256SUMS already exists, restore
-the original files and manifest and go straight to verification.
+Run only missing steps. If a manifest exists, restore the original files
+and skip to verification. Rebuilding may change the bytes.
 
-    scripts/wheel-download.sh --version "$version"
-    test -e "$sdist" || "$tools" -m build --sdist --outdir "$out" "$src/python"
-    "$tools" -m twine check "$sdist" "$out"/wheels/*.whl &&
-      python3 scripts/release.py check-dist --version "$version" --record
+    scripts/wheel-download.sh --version "$version" &&
+    (test -e "$sdist" || "$tools" -m build --sdist --outdir "$out" "$src/python") &&
+    "$tools" -m twine check --strict "$sdist" "$out"/wheels/*.whl &&
+    scripts/smoke-python.sh "$version" sdist &&
+    python3 scripts/release.py check-dist --version "$version" --record
 
 The latest run of each workflow must succeed at the exact tag and commit.
 The downloader checks 30 wheels for CPython 3.10–3.14 on six platforms.
 Keep `WORKFLOWS` and `PYTHONS` aligned with [the workflows](.github/workflows).
 The scripts refuse to replace existing wheel directories or SHA256SUMS.
 
-    python3 scripts/release.py check-dist --version "$version" &&
-      "$tools" -m twine upload --repository testpypi "$sdist" "$out"/wheels/*.whl
-
-Smoke-test on a supported platform in a fresh environment.
-
-    python3 -m venv "$out/smoke"
-    "$out/smoke/bin/python" -m pip install numpy
-    "$out/smoke/bin/python" -m pip install --no-deps --only-binary=:all: \
-      --index-url https://test.pypi.org/simple "randompack==$version"
-    "$out/smoke/bin/python" -c \
-      'import randompack as r; print(r.__version__, r.Rng().normal(3))'
-
-After verifying the version and draws, publish the same files to PyPI.
+After saving the shared copy, upload to TestPyPI using its explicit URL.
 
     python3 scripts/release.py check-dist --version "$version" &&
-      "$tools" -m twine upload --repository pypi "$sdist" "$out"/wheels/*.whl
+    "$tools" -m twine upload --repository-url https://test.pypi.org/legacy/ \
+      "$sdist" "$out"/wheels/*.whl
 
-For a partial upload to either index, compare filenames and SHA-256 values
-against SHA256SUMS. Stop on a mismatch. Upload only missing paths explicitly.
-Verify the [PyPI files](https://pypi.org/project/randompack/#files), repeat
-the smoke test in a new environment with the default index and check the
-version on [Read the Docs](https://randompack.readthedocs.io/).
+Wait for TestPyPI to update. For a TestPyPI-only release, finish with
+digest verification and a clean install.
+
+    python3 scripts/release.py check-dist --version "$version" --index testpypi &&
+    scripts/smoke-python.sh "$version" testpypi
+
+For an authorized production release, run the same checks before uploading.
+Smoke tests get dependencies from PyPI and Randompack from the selected index.
+
+    python3 scripts/release.py check-dist --version "$version" --index testpypi &&
+    scripts/smoke-python.sh "$version" testpypi &&
+    "$tools" -m twine upload --repository-url https://upload.pypi.org/legacy/ \
+      "$sdist" "$out"/wheels/*.whl
+
+Once PyPI has updated, verify publication.
+
+    python3 scripts/release.py check-dist --version "$version" --index pypi &&
+    scripts/smoke-python.sh "$version" pypi
+
+On resume check the target with `--index` first. For a partial upload,
+replace the file arguments in that upload command with only the listed
+missing paths and repeat verification. Stop on unexpected files or digest
+conflicts. Never replace the manifest or use `--skip-existing`.
 
 ## R and CRAN
 
-Build once. On resume retrieve the exact candidate and verify the recorded
-checksum. Rebuilding from the same tag can produce a different archive.
+Read the [submission policy](https://cran.r-project.org/web/packages/policies.html#Submission)
+and [CRAN checks and additional issues](https://cran.r-project.org/web/checks/check_results_randompack.html).
+Set `R_RELEASE` and `R_DEVEL` to the absolute executable paths and verify
+both versions. Use current R-release or R-patched for the build.
 
-    test -e "$tarball" || (cd "$out" && R CMD build "$src/r-package")
-    shasum -a 256 "$tarball"  # or sha256sum "$tarball"
-    (cd "$out" && R CMD check --as-cran "$tarball")
+    "$R_RELEASE" --version &&
+    "$R_DEVEL" --version
 
-Review [CRAN checks and additional issues](https://cran.r-project.org/web/checks/check_results_randompack.html).
-Test affected reverse dependencies with this candidate installed. When
-requested, send the checked tarball to both [win-builder](https://win-builder.r-project.org/)
-queues and read both emailed reports.
+For a new archive only, build and record its checksum once. On resume
+restore the exact archive and `R-SHA256SUMS` together.
 
-    curl --fail --upload-file "$tarball" ftp://win-builder.r-project.org/R-release/
+    (test -e "$tarball" || (cd "$out" && "$R_RELEASE" CMD build "$src/r-package")) &&
+    python3 scripts/release.py check-r --version "$version" --record
+
+Verify after every transfer and before submission. Check with R-devel.
+
+    python3 scripts/release.py check-r --version "$version" &&
+    (cd "$out" && "$R_DEVEL" CMD check --as-cran "$tarball") &&
+    tar -xOf "$tarball" randompack/DESCRIPTION | grep '^Packaged:'
+
+Review `$out/randompack.Rcheck/00check.log` and `00install.out`. Test
+affected reverse dependencies with this candidate installed. When requested,
+have the DESCRIPTION maintainer send the checked archive to both
+[Win-Builder](https://win-builder.r-project.org/) queues.
+
+    python3 scripts/release.py check-r --version "$version" &&
+    curl --fail --upload-file "$tarball" ftp://win-builder.r-project.org/R-release/ &&
+    python3 scripts/release.py check-r --version "$version" &&
     curl --fail --upload-file "$tarball" ftp://win-builder.r-project.org/R-devel/
 
-Record the checksum, results, platforms, explanations of notes and any reason
-for a short release interval in `r-package/cran-comments.md` on main. Repeat
-the checks if the candidate changes.
+Save and review both emailed reports before submission. On resume send only
+outstanding requests. Match the `Packaged` field to the source when needed.
+Resolve errors, warnings and significant notes. If the archive changes,
+retain the old candidate and repeat the checks. On main update
+`r-package/cran-comments.md` with the checksum, platforms, results,
+explanations of notes and any reason for a short release interval.
 
-Upload the checked tarball and a concise summary via the [CRAN form](https://cran.r-project.org/submit.html).
-Review the metadata and submit. The maintainer must follow the emailed link
-before review begins. Keep that link private. Monitor the
-[package page](https://cran.r-project.org/package=randompack) for publication.
+Recheck the checksum with `check-r` and upload the archive and comments via
+the [CRAN form](https://cran.r-project.org/submit.html). If submitting on
+the maintainer's behalf, explain why in the comments. Review the metadata and submit.
+The DESCRIPTION maintainer must follow the private email confirmation link.
+Monitor replies and the [package page](https://cran.r-project.org/package=randompack).
+Record confirmation and publication separately.
 
 ## Julia
 
@@ -271,14 +308,20 @@ the changelog before building. Reuse an existing verified orig archive.
 
 ## Handoff
 
-Run `scripts/release-status.sh --version "$version"` from main. Copy the R
-candidate and logs, Python distributions and SHA256SUMS from the local
-`nogit/` directory to a versioned folder in maintainer-accessible shared
-storage. Verify the copies. Record the location, checksums, tag, commit,
-requested channels, PR links, confirmation state and next steps in the
-release issue or private handoff. Exclude credentials and private mail.
+Use one `Release vX.Y.Z` issue or agreed private record. Update it before
+uploads and at each stopping point. Preserve paths relative to `$out` in
+durable shared storage, including the Python sdist, `wheels/`, `SHA256SUMS`,
+R archive, `R-SHA256SUMS` and logs. Verify copies with `check-dist` and
+`check-r`. Record the location, checksums, tag, commit, requested channels,
+results, PR links, confirmation state and next steps. Exclude credentials,
+private mail and confirmation links.
 
 ## After each release
+
+Run `scripts/release-status.sh --version "$version"` from main. Verify
+[stable](https://randompack.readthedocs.io/en/stable/) built successfully
+at the tagged SHA in [Read the Docs builds](https://app.readthedocs.org/projects/randompack/builds/).
+Record the build link and any pending work in the handoff.
 
 Review [DEVELOPMENT.md](DEVELOPMENT.md), this guide and [AGENTS.md](AGENTS.md)
 together against a fresh clone. Keep build steps, release procedures and

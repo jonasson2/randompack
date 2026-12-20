@@ -30,8 +30,9 @@ ARCHITECTURE
 - Sources under src/, tests live in tests/, examples in examples/
 - Use macros and helpers from randompack_config.h:
 -    STRSET, STRSETF, LEN, CLEAR, ALLOC, FREE, min, max
-- Do not manually edit r-package/src or python/src; they are synced from src
-  via syncR.sh and syncpy.sh
+- Edit shared sources only in src. Refresh copies in r-package/src and
+  python/src with syncR.sh and syncpy.sh. Maintain the R-specific init.c,
+  randompack_R.c and Makevars.in in r-package/src.
 - In tests, use utilities declared/defined in TestUtil.h
 - Meson/Ninja drive builds
 

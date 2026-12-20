@@ -24,6 +24,7 @@ WORKFLOWS = {
     "mac-x86": ("macosx_x86_64",),
     "windows": ("win_amd64",),
 }
+INDEXES = {"testpypi": "https://test.pypi.org", "pypi": "https://pypi.org"}
 PYTHONS = ("cp310", "cp311", "cp312", "cp313", "cp314")
 NUMBER = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 FIELDS = {
@@ -266,6 +267,8 @@ def wheels(version):
     tag = "v" + version
     commit = tagged_commit(version)
     dest = release_dir(version) / "wheels"
+    if (dest.parent / "SHA256SUMS").exists():
+        raise ValueError("Manifest already exists. Restore the recorded wheels.")
     if dest.exists():
         raise ValueError(f"Review existing {dest} before downloading again")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -288,23 +291,44 @@ def wheels(version):
     print("Verified wheel coverage in", dest)
 
 
-def check_dist(version, record=False):
-    out = release_dir(version)
-    files = sorted((out / "wheels").glob("*.whl"))
-    check_wheels(files, version, [p for group in WORKFLOWS.values() for p in group])
+def check_manifest(sums, files, record):
     lines = []
-    for path in [out / f"randompack-{version}.tar.gz", *files]:
+    hashes = {}
+    for path in files:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        lines.append(f"{digest}  {path.relative_to(out).as_posix()}\n")
-    sums = out / "SHA256SUMS"
+        hashes[path.name] = digest
+        lines.append(f"{digest}  {path.relative_to(sums.parent).as_posix()}\n")
+    content = "".join(lines)
     if record:
-        with sums.open("x", encoding="utf-8") as stream:
-            stream.writelines(lines)
+        # Publish only a complete file, without replacing an existing manifest.
+        with tempfile.TemporaryDirectory(dir=sums.parent) as tmp:
+            staged = Path(tmp) / sums.name
+            staged.write_text(content, encoding="utf-8")
+            os.link(staged, sums)
         print("Recorded", sums)
-    elif sums.read_text(encoding="utf-8") != "".join(lines):
+    elif sums.read_text(encoding="utf-8") != content:
         raise ValueError(f"Distributions differ from {sums}")
     else:
         print("Verified", sums)
+    return hashes
+
+
+def check_dist(version, record=False, index=None):
+    out = release_dir(version)
+    wheel_files = sorted((out / "wheels").iterdir())
+    platforms = [p for group in WORKFLOWS.values() for p in group]
+    check_wheels(wheel_files, version, platforms)
+    files = [out / f"randompack-{version}.tar.gz", *wheel_files]
+    hashes = check_manifest(out / "SHA256SUMS", files, record)
+    if index:
+        data = json.loads(read(f"{INDEXES[index]}/pypi/randompack/{version}/json"))
+        remote = {item["filename"]: item["digests"]["sha256"] for item in data["urls"]}
+        if any(hashes.get(k) != v for k, v in remote.items()):
+            raise ValueError(f"Unexpected file or differing digest on {index}")
+        missing = [str(path) for path in files if path.name not in remote]
+        if missing:
+            raise ValueError(f"Missing on {index}:\n" + "\n".join(missing))
+        print("Verified all files on", index)
 
 
 def local_version():
@@ -317,21 +341,28 @@ def main():
     commands.add_parser("check")
     commands.add_parser("set-version").add_argument("new", type=version_number)
     actions = {"status": status, "archive": archive, "wheels": wheels}
-    for name in (*actions, "dispatch", "check-dist"):
+    for name in (*actions, "dispatch", "check-dist", "check-r"):
         command = commands.add_parser(name)
         command.add_argument("--version", type=version_number, help="defaults to VERSION")
         if name == "dispatch":
             command.add_argument("workflows", nargs="*", help=", ".join(WORKFLOWS))
-        if name == "check-dist":
-            command.add_argument("--record", action="store_true",
-                                 help="create SHA256SUMS instead of verifying it")
+        if name in ("check-dist", "check-r"):
+            group = command.add_mutually_exclusive_group()
+            group.add_argument("--record", action="store_true", help="create the manifest")
+            if name == "check-dist":
+                group.add_argument("--index", choices=INDEXES, help="verify remote files")
     args = parser.parse_args()
     if args.command in ("set-version", "check"):
         versions(local_version(), getattr(args, "new", None))
         return
     version = args.version or local_version()
     if args.command == "check-dist":
-        return check_dist(version, args.record)
+        return check_dist(version, args.record, args.index)
+    if args.command == "check-r":
+        out = release_dir(version)
+        tarball = out / f"randompack_{version}.tar.gz"
+        check_manifest(out / "R-SHA256SUMS", [tarball], args.record)
+        return
     if args.command == "dispatch":
         selected = set(args.workflows)
         if selected - WORKFLOWS.keys() or len(selected) != len(args.workflows):

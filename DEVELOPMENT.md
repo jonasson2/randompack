@@ -162,6 +162,10 @@ Regenerating the documentation also requires devtools and Pandoc.
     Rscript -e 'install.packages(c("R6", "testthat"), repos="https://cloud.r-project.org")'
     Rscript -e 'install.packages("devtools", repos="https://cloud.r-project.org")'
 
+Edit shared sources in `src/` and refresh the copies with `scripts/syncR.sh`.
+The R-specific files `init.c`, `randompack_R.c` and `Makevars.in` are
+maintained in `r-package/src/`.
+
 ### Build:
     cd <project-root>                  # enter project root
     scripts/syncR.sh                   # copy C sources from src to r-package/src

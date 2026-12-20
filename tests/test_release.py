@@ -1,6 +1,7 @@
 """Offline checks for release preparation, recovery and wheel selection."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -152,7 +153,67 @@ class Wheels(unittest.TestCase):
             dest.mkdir()
             with self.assertRaisesRegex(ValueError, "existing"):
                 release.wheels("1.2.3")
+            dest.rmdir()
+            (dest.parent / "SHA256SUMS").touch()
+            with self.assertRaisesRegex(ValueError, "Manifest already exists"):
+                release.wheels("1.2.3")
             download.assert_called_once()
+
+    def test_interrupted_manifest_is_retryable(self):
+        def interrupt(path, content, **kwargs):
+            path.write_bytes(content[:8].encode())
+            raise KeyboardInterrupt()
+
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), \
+             patch.object(release, "ROOT", Path(tmp)):
+            out = release.release_dir("1.2.3")
+            out.mkdir(parents=True)
+            sums = out / "R-SHA256SUMS"
+            archive = out / "randompack_1.2.3.tar.gz"
+            archive.write_bytes(b"candidate")
+            command = ["release.py", "check-r", "--version", "1.2.3"]
+            with patch.object(Path, "write_text", interrupt), \
+                 patch.object(sys, "argv", command + ["--record"]), \
+                 self.assertRaises(KeyboardInterrupt):
+                release.main()
+            self.assertEqual(list(out.iterdir()), [archive])
+            with patch.object(sys, "argv", command + ["--record"]):
+                release.main()
+            with patch.object(sys, "argv", command):
+                release.main()
+            digest = hashlib.sha256(b"candidate").hexdigest()
+            self.assertEqual(sums.read_text(), f"{digest}  {archive.name}\n")
+
+    def test_index_checks_and_partial_uploads(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), \
+             patch.object(release, "ROOT", Path(tmp)), \
+             patch.object(release, "WORKFLOWS", {"windows": ("win_amd64",)}), \
+             patch.object(release, "read") as read:
+            out = release.release_dir("1.2.3")
+            (out / "wheels").mkdir(parents=True)
+            files = [out / "randompack-1.2.3.tar.gz"] + [
+                out / "wheels" / f"randompack-1.2.3-{py}-{py}-win_amd64.whl"
+                for py in release.PYTHONS]
+            urls = []
+            for path in files:
+                content = path.name.encode()
+                path.write_bytes(content)
+                urls.append(dict(filename=path.name,
+                                 digests=dict(sha256=hashlib.sha256(content).hexdigest())))
+            release.check_dist("1.2.3", record=True)
+            read.return_value = json.dumps({"urls": urls})
+            release.check_dist("1.2.3", index="pypi")
+            read.assert_called_with("https://pypi.org/pypi/randompack/1.2.3/json")
+            read.return_value = json.dumps({"urls": urls[1:-1]})
+            with self.assertRaisesRegex(ValueError, "Missing on testpypi") as error:
+                release.check_dist("1.2.3", index="testpypi")
+            read.assert_called_with("https://test.pypi.org/pypi/randompack/1.2.3/json")
+            self.assertEqual(str(error.exception).splitlines()[1:],
+                             [str(files[0]), str(files[-1])])
+            urls[1]["digests"]["sha256"] = "wrong"
+            read.return_value = json.dumps({"urls": urls[1:]})
+            with self.assertRaisesRegex(ValueError, "differing digest"):
+                release.check_dist("1.2.3", index="pypi")
 
     def test_original_files_required_for_upload(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), \
