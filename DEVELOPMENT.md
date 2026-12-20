@@ -5,7 +5,7 @@ TABLE OF CONTENTS
 - [Julia](#julia)
 - [Python](#python)
 - [R-library](#r-library)
-- [Build wheels](#build-wheels)
+- [Releasing Randompack and building wheels](RELEASING.md)
 - [Normal testing](#normal-testing)
 - [Benchmarking](#benchmarking)
 - [Extra Testing](#extra-testing)
@@ -48,9 +48,9 @@ Use a separate build directory for each compiler. The README gives the
     build/examples/RunRandom    # simple example program
 
 ## ALL SUBPROJECTS
-    scripts/set_version.sh      # sets version number across language interfaces
-    = does not update packaging/build_tarballs.jl; do that manually for Yggdrasil
-    build-all.sh                # rebuilds all language interfaces
+    scripts/build-all.sh        # build and install C, Fortran and R, sync Python
+
+For version changes, release checks and publication, see [RELEASING.md](RELEASING.md).
 
 ## JULIA
 ### First time setup:
@@ -277,119 +277,3 @@ are not exported from the shared library.
     RawStream -e x128+ | Rng_test stdin64  # x128+ fails fast
     RawStream -h                           # help
     Rng_test -h                            # help
-
-## JULIA RELEASE
-Commit the C release and tag it `vX.Y.Z` before building the Julia binary.
-Push the commit and tag so BinaryBuilder can fetch that revision.
-Set `version` in `packaging/build_tarballs.jl` to the release number. The
-local recipe resolves the tag to its commit and builds the C library from
-that source.
-
-For the Yggdrasil pull request, copy the recipe to `R/Randompack/build_tarballs.jl`.
-Replace the local tag lookup with the literal 40-character commit printed by
-`git rev-parse 'vX.Y.Z^{commit}'` in the Randompack checkout. Run BinaryBuilder
-for the target platforms and submit the pinned recipe to Yggdrasil.
-
-After the matching `Randompack_jll` is available, instantiate the Julia project
-in a clean checkout, run `Pkg.test()` against the packaged binary, and register
-the wrapper with JuliaRegistrator. The minimum JLL version in `[compat]` must
-provide the C functionality used by the wrapper.
-
-## PYTHON PIPY
-    Create release-tool environment:
-    python3 -m venv /tmp/randompack-release-tools
-    /tmp/randompack-release-tools/bin/python -m pip install -U pip build twine
-
-    Create wheels:
-    Bump version with set_version.sh
-    commit, push, and tag randompack
-    scripts/wheel-build.sh             # trigger github Actions
-    gh run list                        # monitor runs
-    gh run view <RUN-ID> --log-failed  # view failed log
-    gh run delete <RUN-ID>             # delete run
-    .                                  # wait for the actions to complete successfully
-    The [tool.cibuildwheel.windows] settings in python/pyproject.toml pass
-    Meson's --vsenv option so Windows wheels use MSVC rather than an accidental
-    MinGW compiler found on the GitHub Actions PATH.
-    cd python/
-    /tmp/randompack-release-tools/bin/python -m build -s  # build sdist in dist/
-    cd ..
-    scripts/wheel-download.sh          # download wheels from GH Actions into python/dist/
-
-    Upload to TestPyPI:
-    /tmp/randompack-release-tools/bin/python -m twine upload --repository testpypi dist/*
-    .                                                       # verify on TestPyPI
-    python -m venv /tmp/rp-test                             # - using a fresh venv
-    source /tmp/rp-test/bin/activate                        # 
-    pip install \                                           # try out the new TestPyPI version 
-      --index-url https://test.pypi.org/simple \            #
-      --extra-index-url https://pypi.org/simple \           #
-      randompack                                            #
-    python -c "import randompack; print(randompack.Rng())"  #
-    deactivate                                              # exit the venv
-
-    Upload to PyPI:
-    /tmp/randompack-release-tools/bin/python -m twine upload dist/*  # real upload
-    pip install randompack          # try it out
-    open https://randompack.readthedocs.io/  # verify docs show this version
-
-    More wheel commands:
-    gh workflow list
-    gh workflow run xxx.yml  # trigger wheel building
-    gh run watch
-    gh run list --json databaseId --jq '.[].databaseId'  # just the ids, use in foreach...
-
-## CRAN SUBMISSION
-    scripts/syncR.sh
-
-    From r-package:
-    R -e "devtools::document()"            # Creates man docs
-    R -e "devtools::build_readme()"        # Creates README.md from README.Rmd
-
-    From project root:
-    R CMD build r-package
-    R CMD check randompack_*.tar.gz
-    R CMD check --as-cran randompack_*.gz  # complete checking
-                                           # edit cran-comments.md with results
-
-    Run Windows checks from r-package. Win-builder emails the maintainer the results.
-    R -e "devtools::check_win_devel()"     # upload to win-builder for R-devel
-    R -e "devtools::check_win_release()"   # upload to win-builder for R-release
-
-## CONDA-FORGE
-    When the version is bumped and a version tag pushed, a pull request (PR) is
-    usually created within a few hours on:
-       https://github.com/conda-forge/randompack-feedstock. 
-    If it doesn't appear:
-       edit recipe/meta.yaml on that page:
-       version: x.y.z
-       sha256: <new-sha>
-    GitHub should guide one into opening a PR (perhaps one needs to choose:
-    "Create a new branch for this commit and start a pull request") After the PR
-    is created automatic testing of Randompack is carried out. If all the tests
-    pass the changes the PR is "merged" either automatically or be a conda-forge
-    maintainer, and following that the new release will be automatically
-    installed on conda-forge.
-    #
-    To obtain the new sha use:
-       curl -L -o randompack-0.1.6.tar.gz \
-       https://github.com/jonasson2/randompack/archive/refs/tags/v0.1.6.tar.gz
-    shasum -a 256 randompack-0.1.6.tar.gz
-
-DEBIAN:
-  1. work in:
-     - /home/jonasson/randompack-debian-clean
-  2. if needed, regenerate the upstream tarball from origin/main:
-
-     rm -f ../randompack_0.1.5.orig.tar.xz
-     git archive --format=tar --prefix=randompack-0.1.5/ origin/main | \
-       xz -T0 > ../randompack_0.1.5.orig.tar.xz
-  3. build binary package:
-
-     DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
-  4. build source package:
-
-     dpkg-buildpackage -S -us -uc
-  5. lint source upload:
-
-     lintian --profile debian ../randompack_0.1.5-1_source.changes

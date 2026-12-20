@@ -51,6 +51,16 @@ COMMITS AND PUSHES
   needed unless the user requests it.
 
 ---------------------------
+RELEASES
+---------------------------
+- Read RELEASING.md and run scripts/release-status.sh before preparing or
+  resuming a release. Check pending submissions and existing PRs first.
+- Keep preparation separate from publication. Only publish to the channels
+  the maintainer requested. Report any pending confirmations and PR links.
+- If a release needs an undocumented step or workaround, update RELEASING.md
+  or the relevant script so a new maintainer can repeat it in a fresh session.
+
+---------------------------
 OUTPUT
 ---------------------------
 - Keep responses concise, technical, and style-compliant.  

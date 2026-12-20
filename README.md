@@ -48,7 +48,7 @@ Interfaces for C, Fortran, R, Python, and Julia have been written; see
 [`INTERFACES.md`](https://github.com/jonasson2/randompack/blob/main/INTERFACES.md) in
 the project GitHub repository for details. For further development of Randompack, see
 [`DEVELOPMENT.md`](https://github.com/jonasson2/randompack/blob/main/DEVELOPMENT.md),
-also in the GitHub repository.
+and for release procedures see [`RELEASING.md`](https://github.com/jonasson2/randompack/blob/main/RELEASING.md).
 
 ## Distributions
 
