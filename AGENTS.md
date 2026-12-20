@@ -57,8 +57,10 @@ RELEASES
   resuming a release. Check pending submissions and existing PRs first.
 - Keep preparation separate from publication. Only publish to the channels
   the maintainer requested. Report any pending confirmations and PR links.
-- If a release needs an undocumented step or workaround, update RELEASING.md
-  or the relevant script so a new maintainer can repeat it in a fresh session.
+- When a release requires an undocumented step, update the relevant script
+  or guide if future maintainers will need it.
+- After each release, review and streamline DEVELOPMENT.md, RELEASING.md and
+  AGENTS.md together as described in RELEASING.md under "After each release".
 
 ---------------------------
 OUTPUT

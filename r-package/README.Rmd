@@ -19,6 +19,8 @@ For implementation details and benchmarks, see the
 [project README](https://github.com/jonasson2/randompack). Instructions for
 building and testing the R interface are in the
 [developer guide](https://github.com/jonasson2/randompack/blob/main/DEVELOPMENT.md).
+For instructions on publishing a new version, see the
+[release guide](https://github.com/jonasson2/randompack/blob/main/RELEASING.md).
 
 ## Cross-platform consistency
 

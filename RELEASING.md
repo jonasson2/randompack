@@ -206,6 +206,19 @@ checksums and confirmation status in a shared release issue or maintainer
 handoff. Files in nogit/ stay local. Include the tag and commit so another
 maintainer can identify the source without access to your computer.
 
+## After each release
+
+Review [DEVELOPMENT.md](DEVELOPMENT.md), this guide and [AGENTS.md](AGENTS.md)
+together. Compare the instructions with the commands that worked and the
+current scripts and workflows. Correct errors, remove obsolete workarounds
+and fill any gaps that would leave a new maintainer guessing.
+
+Keep build and test instructions in DEVELOPMENT.md, release procedures here
+and instructions for coding agents in AGENTS.md. Link to a procedure wherever
+else it is needed. Keep one-off problems in the release record. Read the
+revised sections in context and check that a maintainer starting with a
+fresh clone can follow them without access to earlier conversations.
+
 ## Debian packaging
 
 In a separate Debian packaging checkout with the release tag available,

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Add a release guide and `scripts/release-status.sh` for checking published
+  versions, wheel builds and open packaging requests. Update version numbers
+  across the interfaces and collect wheels only from the tagged release.
+
 ## [0.1.13] - 2026-12-16
 
 - Fix undefined shifts of negative exponents in the exponential functions
