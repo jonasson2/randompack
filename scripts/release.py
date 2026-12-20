@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local release preparation and read-only registry checks for Randompack."""
+"""Prepare releases, inspect registries and manage tagged wheel builds."""
 
 import argparse
 import concurrent.futures
@@ -17,51 +17,82 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "jonasson2/randompack"
-WORKFLOWS = ("linux", "linux-arm", "mac-arm", "mac-x86", "windows")
-NUMBER = r"[0-9]+\.[0-9]+\.[0-9]+"
+WORKFLOWS = {
+    "linux": ("manylinux_x86_64", "musllinux_x86_64"),
+    "linux-arm": ("manylinux_aarch64",),
+    "mac-arm": ("macosx_arm64",),
+    "mac-x86": ("macosx_x86_64",),
+    "windows": ("win_amd64",),
+}
+PYTHONS = ("cp310", "cp311", "cp312", "cp313", "cp314")
+NUMBER = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 FIELDS = {
-    "VERSION": r"^()@()$",
-    "src/randompack.h": r'^(#define RANDOMPACK_VERSION ")@(")$',
-    "python/pyproject.toml": r'^(version = ")@(")$',
-    "r-package/DESCRIPTION": r"^(Version: )@()$",
-    "Randompack.jl/Project.toml": r'^(version = ")@(")$',
-    "packaging/build_tarballs.jl": r'^(version = v")@(")$',
-    "meson.build": r"^(  version: ')@(',)$",
-    "python/meson.build": r"^(  version: ')@(',)$",
+    "src/randompack.h": '#define RANDOMPACK_VERSION "@"',
+    "python/pyproject.toml": 'version = "@"',
+    "r-package/DESCRIPTION": "Version: @",
+    "Randompack.jl/Project.toml": 'version = "@"',
+    "packaging/build_tarballs.jl": 'version = v"@"',
+    "meson.build": "  version: '@',",
+    "python/meson.build": "  version: '@',",
+    # Replace VERSION last so a retry still knows the original version.
+    "VERSION": "@",
 }
 
 
 def output(*args):
-    return subprocess.check_output(args, text=True).strip()
+    return subprocess.check_output(args, encoding="utf-8").strip()
 
 
 def run(*args):
     subprocess.run(args, check=True)
 
 
-def versions(new=None):
+def version_number(value):
+    if not re.fullmatch(NUMBER, value):
+        raise ValueError("Expected X.Y.Z without leading zeros")
+    return value
+
+
+def update_files(changes):
+    with tempfile.TemporaryDirectory(dir=".") as tmp:
+        for path, content in changes.items():
+            staged = Path(tmp) / path
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            staged.write_bytes(content.encode("utf-8"))
+            shutil.copymode(path, staged)
+        for path in changes:
+            (Path(tmp) / path).replace(path)
+    run("scripts/syncpy.sh")
+    run("scripts/syncR.sh")
+
+
+def versions(version, new=None):
     changes = {}
     for name, pattern in FIELDS.items():
         path = Path(name)
-        old = path.read_text()
-        matches = list(re.finditer(pattern.replace("@", NUMBER), old, re.M))
+        old = path.read_bytes().decode("utf-8")
+        field = pattern.replace("@", f"({NUMBER})")
+        matches = list(re.finditer(rf"^{field}\r?$", old, re.M))
         if len(matches) != 1:
             raise ValueError(f"Expected one version field in {name}")
-        match = matches[0]
-        start, end = match.end(1), match.start(2)
-        if old[start:end] != version:
+        start, end = matches[0].span(1)
+        if old[start:end] not in (version, new):
             raise ValueError(f"{name} has {old[start:end]}, expected {version}")
         if new:
             changes[path] = old[:start] + new + old[end:]
-    if new:
-        for path, content in changes.items():
-            path.write_text(content)
-        run("scripts/syncpy.sh")
-        run("scripts/syncR.sh")
-    header = Path("src/randompack.h").read_bytes()
-    for folder in ("python/src", "r-package/src", "r-package/inst/include"):
-        if (Path(folder) / "randompack.h").read_bytes() != header:
-            raise ValueError(f"Stale header in {folder}. Run both sync scripts.")
+    try:
+        if new:
+            update_files(changes)
+        header = Path("src/randompack.h").read_bytes()
+        for folder in ("python/src", "r-package/src", "r-package/inst/include"):
+            if (Path(folder) / "randompack.h").read_bytes() != header:
+                raise ValueError(f"Stale header in {folder}. Run both sync scripts.")
+    except (OSError, ValueError, subprocess.CalledProcessError, KeyboardInterrupt):
+        if new:
+            print("Version fields or synced sources may be partially updated.",
+                  f"Review git status and retry scripts/set_version.sh {new}.",
+                  file=sys.stderr)
+        raise
     print("Version fields and public headers agree:", new or version)
     print("Review Randompack_jll compatibility, CHANGELOG.md and r-package/NEWS.md.")
 
@@ -88,33 +119,50 @@ def cran():
     return match[1]
 
 
-def wheel_status():
-    runs = json.loads(output("gh", "run", "list", "-R", REPO, "--commit",
-                             tagged_commit(), "--limit", "100", "--json",
-                             "headBranch,workflowName,conclusion,status"))
-    latest = {}
-    for row in runs:
-        name = row["workflowName"]
-        if row["headBranch"] == tag and name.endswith("-wheels"):
-            latest.setdefault(name, row["conclusion"] or row["status"])
-    passed = sum(result == "success" for result in latest.values())
-    other = [f"{name} {result}" for name, result in latest.items() if result != "success"]
-    return ", ".join([f"{passed}/{len(WORKFLOWS)} successful"] + other)
+def latest_run(workflow, tag, commit):
+    rows = json.loads(output(
+        "gh", "run", "list", "-R", REPO, "--workflow", workflow + ".yml",
+        "--commit", commit, "--branch", tag, "--limit", "1", "--json",
+        "databaseId,headBranch,headSha,conclusion,status"))
+    if not rows:
+        return None
+    row = rows[0]
+    if row["headBranch"] != tag or row["headSha"] != commit:
+        raise ValueError(f"Unexpected run for {workflow} at {tag}")
+    return row
+
+
+def wheel_status(version):
+    tag = "v" + version
+    commit = tagged_commit(version, optional=True)
+    if not commit:
+        return "no local tag"
+    other = []
+    for workflow in WORKFLOWS:
+        row = latest_run(workflow, tag, commit)
+        result = (row["conclusion"] or row["status"]) if row else "missing"
+        if result != "success":
+            other.append(f"{workflow} {result}")
+    total = len(WORKFLOWS)
+    return ", ".join([f"{total - len(other)}/{total} successful"] + other)
 
 
 def pulls(repo):
+    if repo == "conda-forge/randompack-feedstock":
+        return output("gh", "api", "--paginate", f"repos/{repo}/pulls",
+                      "--jq", '.[] | .title + " " + .html_url') or "none open"
     rows = json.loads(output("gh", "pr", "list", "-R", repo, "--search",
                              "randompack in:title", "--json", "title,url"))
     return ", ".join(row["title"] + " " + row["url"] for row in rows) or "none open"
 
 
-def status():
-    print("Local VERSION:", version)
+def status(version):
+    print("Local VERSION:", local_version())
     print("Working tree:", output("git", "status", "--short", "--branch"))
     checks = {
         "GitHub latest": lambda: output("gh", "release", "view", "-R", REPO,
                                         "--json", "tagName", "--jq", ".tagName"),
-        f"Wheels {tag}": wheel_status,
+        f"Wheels v{version}": lambda: wheel_status(version),
         "PyPI": lambda: json.loads(
             read("https://pypi.org/pypi/randompack/json"))["info"]["version"],
         "CRAN": cran,
@@ -140,16 +188,25 @@ def status():
     return int(failed)
 
 
-def tagged_commit():
-    commit = output("git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+def tagged_commit(version, optional=False):
+    tag = "v" + version
+    try:
+        commit = output("git", "rev-parse", "--verify", "--quiet",
+                        f"refs/tags/{tag}^{{commit}}")
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        if optional:
+            return None
+        raise ValueError(f"Missing local tag {tag}") from error
     if output("git", "show", commit + ":VERSION") != version:
         raise ValueError("Tag and VERSION disagree")
     return commit
 
 
-def archive():
-    commit = tagged_commit()
-    url = f"https://github.com/{REPO}/archive/refs/tags/{tag}.tar.gz"
+def archive(version):
+    commit = tagged_commit(version)
+    url = f"https://github.com/{REPO}/archive/refs/tags/v{version}.tar.gz"
     data = read(url)
     actual = subprocess.check_output(["git", "get-tar-commit-id"],
                                      input=gzip.decompress(data)).decode().strip()
@@ -160,72 +217,132 @@ def archive():
     print("SHA-256:", hashlib.sha256(data).hexdigest())
 
 
-def wheels(dispatch):
-    commit = tagged_commit()
-    if dispatch:
-        remote = output("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha")
-        if remote != commit:
-            raise ValueError("Upstream and local tags disagree")
-        for workflow in WORKFLOWS:
-            run("gh", "workflow", "run", workflow + ".yml", "-R", REPO, "--ref", tag)
-        return
-    dest = ROOT / "nogit" / ("release-" + version) / "wheels"
+def dispatch(version, workflows):
+    tag = "v" + version
+    commit = tagged_commit(version)
+    remote = output("gh", "api", f"repos/{REPO}/commits/refs/tags/{tag}", "--jq", ".sha")
+    if remote != commit:
+        raise ValueError("Upstream and local tags disagree")
+    for workflow in workflows or WORKFLOWS:
+        run("gh", "workflow", "run", workflow + ".yml", "-R", REPO, "--ref", tag)
+        print("Dispatched", workflow, tag, flush=True)
+
+
+def release_dir(version):
+    return ROOT / "nogit" / ("release-" + version)
+
+
+def platform_name(tag):
+    if tag == "win_amd64":
+        return tag
+    tag = tag.replace("manylinux2014_", "manylinux_2_17_")
+    match = re.fullmatch(r"(manylinux|musllinux|macosx)_\d+_\d+_(.+)", tag)
+    if not match:
+        raise ValueError(f"Unexpected platform tag: {tag}")
+    return f"{match[1]}_{match[2]}"
+
+
+def check_wheels(files, version, platforms):
+    missing = {(py, platform) for py in PYTHONS for platform in platforms}
+    for wheel in files:
+        match = re.fullmatch(rf"randompack-{re.escape(version)}-(cp[0-9]+)-\1-(.+)\.whl",
+                             wheel.name)
+        if not match:
+            raise ValueError(f"Unexpected wheel: {wheel.name}")
+        # Multiple manylinux policy tags can describe the same architecture.
+        tags = {platform_name(tag) for tag in match[2].split(".")}
+        if len(tags) != 1:
+            raise ValueError(f"Mixed platforms: {wheel.name}")
+        key = (match[1], tags.pop())
+        if key not in missing:
+            raise ValueError(f"Unexpected or duplicate wheel: {wheel.name}")
+        missing.remove(key)
+    if missing:
+        raise ValueError("Missing wheels: " + ", ".join(
+            f"{py}-{platform}" for py, platform in sorted(missing)))
+
+
+def wheels(version):
+    tag = "v" + version
+    commit = tagged_commit(version)
+    dest = release_dir(version) / "wheels"
     if dest.exists():
         raise ValueError(f"Review existing {dest} before downloading again")
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         staged = Path(tmp) / "wheels"
         staged.mkdir()
-        for workflow in WORKFLOWS:
-            runs = json.loads(output(
-                "gh", "run", "list", "-R", REPO, "--workflow", workflow + ".yml",
-                "--commit", commit, "--json", "databaseId,headBranch,conclusion"))
-            latest = next((r for r in runs if r["headBranch"] == tag), None)
+        for workflow, platforms in WORKFLOWS.items():
+            latest = latest_run(workflow, tag, commit)
             if not latest or latest["conclusion"] != "success":
                 raise ValueError(f"No successful latest run for {workflow} at {tag}")
             folder = Path(tmp) / workflow
             run("gh", "run", "download", str(latest["databaseId"]), "-R", REPO,
                 "-p", "wheels-*", "-D", str(folder))
             files = list(folder.rglob("*.whl"))
-            if not files:
-                raise ValueError(f"No wheels for {workflow}")
+            check_wheels(files, version, platforms)
             for wheel in files:
-                target = staged / wheel.name
-                if not wheel.name.startswith(f"randompack-{version}-") or target.exists():
-                    raise ValueError(f"Unexpected or duplicate wheel: {wheel.name}")
-                shutil.move(wheel, target)
+                wheel.rename(staged / wheel.name)
             print(workflow, latest["databaseId"], len(files), "wheels")
         staged.rename(dest)
-    print("Review wheel coverage in", dest)
+    print("Verified wheel coverage in", dest)
+
+
+def check_dist(version, record=False):
+    out = release_dir(version)
+    files = sorted((out / "wheels").glob("*.whl"))
+    check_wheels(files, version, [p for group in WORKFLOWS.values() for p in group])
+    lines = []
+    for path in [out / f"randompack-{version}.tar.gz", *files]:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        lines.append(f"{digest}  {path.relative_to(out).as_posix()}\n")
+    sums = out / "SHA256SUMS"
+    if record:
+        with sums.open("x", encoding="utf-8") as stream:
+            stream.writelines(lines)
+        print("Recorded", sums)
+    elif sums.read_text(encoding="utf-8") != "".join(lines):
+        raise ValueError(f"Distributions differ from {sums}")
+    else:
+        print("Verified", sums)
+
+
+def local_version():
+    return version_number(Path("VERSION").read_text(encoding="utf-8").strip())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("status", "check", "archive", "wheels", "dispatch"):
-        commands.add_parser(name)
-    commands.add_parser("set-version").add_argument("new")
+    commands.add_parser("check")
+    commands.add_parser("set-version").add_argument("new", type=version_number)
+    actions = {"status": status, "archive": archive, "wheels": wheels}
+    for name in (*actions, "dispatch", "check-dist"):
+        command = commands.add_parser(name)
+        command.add_argument("--version", type=version_number, help="defaults to VERSION")
+        if name == "dispatch":
+            command.add_argument("workflows", nargs="*", help=", ".join(WORKFLOWS))
+        if name == "check-dist":
+            command.add_argument("--record", action="store_true",
+                                 help="create SHA256SUMS instead of verifying it")
     args = parser.parse_args()
-    if args.command == "status":
-        return status()
-    if args.command == "check":
-        versions()
-    elif args.command == "set-version":
-        if not re.fullmatch(NUMBER, args.new):
-            parser.error("Expected X.Y.Z")
-        versions(args.new)
-    elif args.command == "archive":
-        archive()
-    else:
-        wheels(args.command == "dispatch")
+    if args.command in ("set-version", "check"):
+        versions(local_version(), getattr(args, "new", None))
+        return
+    version = args.version or local_version()
+    if args.command == "check-dist":
+        return check_dist(version, args.record)
+    if args.command == "dispatch":
+        selected = set(args.workflows)
+        if selected - WORKFLOWS.keys() or len(selected) != len(args.workflows):
+            parser.error("Choose each workflow at most once from " + ", ".join(WORKFLOWS))
+        dispatch(version, args.workflows)
+        return
+    return actions[args.command](version)
 
 
 if __name__ == "__main__":
     os.chdir(ROOT)
-    version = Path("VERSION").read_text().strip()
-    if not re.fullmatch(NUMBER, version):
-        sys.exit("Expected X.Y.Z in VERSION")
-    tag = "v" + version
     try:
         sys.exit(main())
     except (ValueError, OSError, subprocess.CalledProcessError) as error:

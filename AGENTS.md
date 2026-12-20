@@ -53,14 +53,14 @@ COMMITS AND PUSHES
 ---------------------------
 RELEASES
 ---------------------------
-- Read RELEASING.md and run scripts/release-status.sh before preparing or
-  resuming a release. Check pending submissions and existing PRs first.
+- Follow RELEASING.md from an up-to-date main checkout. Run
+  scripts/release-status.sh --version X.Y.Z and check pending submissions
+  and PRs before preparing or resuming a release.
 - Keep preparation separate from publication. Only publish to the channels
   the maintainer requested. Report any pending confirmations and PR links.
 - When a release requires an undocumented step, update the relevant script
   or guide if future maintainers will need it.
-- After each release, review and streamline DEVELOPMENT.md, RELEASING.md and
-  AGENTS.md together as described in RELEASING.md under "After each release".
+- After each release, follow "After each release" in RELEASING.md.
 
 ---------------------------
 OUTPUT

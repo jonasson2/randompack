@@ -37,6 +37,7 @@ echo RUNNING PYTHON TESTS
 if not pathlib.Path(randompack.__file__).samefile("python/randompack/__init__.py"):
     raise SystemExit("Install this checkout in editable mode (see DEVELOPMENT.md).")'
   python -m pytest -q python/tests
+  python tests/test_release.py
 )
 
 echo RUNNING R TESTS

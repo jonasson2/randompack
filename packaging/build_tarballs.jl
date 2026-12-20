@@ -5,12 +5,13 @@ version = v"0.1.13"
 
 # Resolve the tagged C release when running this recipe in the Randompack checkout.
 release_ref = "refs/tags/v$(version)^{commit}"
-source_commit = readchomp(`git -C $(@__DIR__) rev-parse --verify $release_ref`)
+source_commit = String(readchomp(`git -C $(@__DIR__) rev-parse --verify $release_ref`))
 
 sources = [
   GitSource(
     "https://github.com/jonasson2/randompack.git",
-    source_commit,
+    source_commit;
+    tag="v$(version)",
   ),
 ]
 
@@ -87,7 +88,7 @@ dependencies = [
 
 # The products that we will ensure are always built
 products = [
-    LibraryProduct("librandompack", :librandompack)
+    LibraryProduct(["librandompack", "randompack"], :librandompack)
 ]
 		
 # Build the tarballs, and possibly a `build.jl` as well.

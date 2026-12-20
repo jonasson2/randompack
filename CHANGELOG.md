@@ -2,9 +2,10 @@
 
 ## [Unreleased]
 
-- Add a release guide and `scripts/release-status.sh` for checking published
-  versions, wheel builds and open packaging requests. Update version numbers
-  across the interfaces and collect wheels only from the tagged release.
+- The release guide and scripts now cover registry and PR checks, resumable
+  version updates, tagged wheel builds and verification of Python uploads.
+- Source synchronization now detects changes even when file sizes and
+  timestamps match.
 
 ## [0.1.13] - 2026-12-16
 

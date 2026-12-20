@@ -6,7 +6,7 @@ cd "$REPO_ROOT"
 
 echo "Syncing C sources to python/src..."
 
-rsync -av --delete \
+rsync -avc --delete \
   --exclude='.DS_Store' \
   --exclude='meson.build' \
   --exclude='norm_polar.inc' \

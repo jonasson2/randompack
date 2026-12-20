@@ -13,7 +13,7 @@ rm -f \
   r-package/src/*_float.h
 
 # SYNC SOURCE FILES
-rsync -av --delete \
+rsync -avc --delete \
   --include='rp_dpstrf.c' \
   --exclude='*_R.c' \
   --exclude='init.c' \

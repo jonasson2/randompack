@@ -5,8 +5,8 @@ cd "$SCRIPT_DIR/.."
 
 # Prefer the local Meson build unless the caller selected a library.
 if [ -z "${RANDOMPACK_LIB:-}" ]; then
-  for ext in dylib so dll; do
-    lib=build/src/librandompack.$ext
+  for lib in build/src/librandompack.dylib build/src/librandompack.so \
+             build/src/randompack.dll build/src/librandompack.dll; do
     if [ -f "$lib" ]; then
       export RANDOMPACK_LIB="$PWD/$lib"
       break

@@ -14,9 +14,12 @@ TABLE OF CONTENTS
 
 ## C-LIBRARY
 
-For ordinary installation, see [README.md](README.md). The setup script below
-is for Randompack development: it recreates the build directory and installs
-under the checkout-local `install/` prefix.
+Install C, C++ and Fortran compilers, pkg-config, Meson 1.3 or later and Ninja.
+See [README.md](README.md#building-from-sources) for ordinary installation.
+Run development commands from the repository root. The setup script recreates
+the named build directory and sets the install prefix to the local `install/`.
+
+For a fresh checkout use the `build` commands below. The debug build is optional.
 
 ### Meson setup:
     scripts/meson-setup.sh build                       # optimized (default buildtype)
@@ -53,32 +56,37 @@ Use a separate build directory for each compiler. The README gives the
 For version changes, release checks and publication, see [RELEASING.md](RELEASING.md).
 
 ## JULIA
-### First time setup:
-    cd Randompack.jl           # the Julia package folder
-    rm Manifest.toml           # needed e.g. after changing Julia version
-    export JULIA_PROJECT=.     # use environment defined by ./Project.toml
-    julia                      # run Julia
-    julia> ] instantiate       # install project dependencies (once per Julia version) (1)
 
-### After change to C library:
-    Make sure to run "meson install -C build" and restart Julia
+Use 64-bit Julia 1.10 or later. For development tests, build the C library
+first. These commands work even when the required Randompack_jll has yet to
+reach General. Skip project instantiation in that case.
 
-### Use:
-    export JULIA_PROJECT=.     # needed in a new shell (2)
-    julia examples/TimeDist.jl # run timing program
-    julia                      # run julia
-    julia> using Randompack    # load into current session
+    ninja -C build
+    unset RANDOMPACK_LIB
+    scripts/test-julia.sh
 
-    TO UPDATE JULIA
-    juliaup add 1.13           # install Julia version 1.13
-    juliaup default 1.13       # and make it default (3)
+For interactive use, run `meson install -C build` after C changes and restart
+Julia. The wrapper checks `RANDOMPACK_LIB`, then the local install, then the JLL.
 
-    Notes:
-    (1) ] enters pkg> prompt; <backspace> to go back to julia> prompt
-    (2) alternatively, set JULIA_PROJECT in .bashrc/.zshrc with absolute path
-    (3) or run Julia with julia +1.13
+    julia --project=Randompack.jl -e 'using Randompack; println(Randompack.engines())'
+
+Once the required JLL is available, install project dependencies for examples
+and benchmarks.
+
+    julia --project=Randompack.jl -e 'using Pkg; Pkg.instantiate()'
+    julia --project=Randompack.jl Randompack.jl/examples/TimeDist.jl
 
 ## PYTHON
+
+Use Python 3.10 or later. Choose one environment and keep it active while
+building and testing. Repeat the editable install after changing package metadata.
+
+### First time setup with venv
+    python3 -m venv .venv
+    . .venv/bin/activate
+    python -m pip install meson-python meson ninja cython pytest numpy
+    python -m pip install -e python --no-build-isolation
+
 ### First time setup with conda
     cd <project-root>
     conda create -n randompack-dev python
@@ -146,6 +154,14 @@ Randompack 0.1.12 or later.
     function table.
 
 ## R-LIBRARY
+
+Use R 4 or later with a writable package library. Install R6 and testthat
+for the tests and a LaTeX distribution for the PDF manual in `R CMD check`.
+Regenerating the documentation also requires devtools and Pandoc.
+
+    Rscript -e 'install.packages(c("R6", "testthat"), repos="https://cloud.r-project.org")'
+    Rscript -e 'install.packages("devtools", repos="https://cloud.r-project.org")'
+
 ### Build:
     cd <project-root>                  # enter project root
     scripts/syncR.sh                   # copy C sources from src to r-package/src
@@ -160,8 +176,9 @@ Randompack 0.1.12 or later.
 
 ## NORMAL TESTING
 
-From the repository root, after setting up the Meson build, the editable
-Python installation and the R and Julia test dependencies, run
+Set up the Meson build, editable Python installation, R dependencies and
+Julia as described above. Install Git and rsync for the release script tests.
+Run from the repository root with `RANDOMPACK_LIB` unset.
 
     scripts/test-all.sh -q             # quick checks before committing
     scripts/test-all.sh                # standard checks
@@ -192,6 +209,7 @@ when available. After changing C sources, run `scripts/syncpy.sh` and
     source .venv/bin/activate          # or activate the conda environment
     python -m pytest -q python/tests   # quiet testing of the Python Randompack
     python -m pytest python/tests      # verbose testing
+    python tests/test_release.py       # offline release script tests
 
     cd <project-root>
     R CMD build r-package              # build library in randompack_<version>.tar.gz 
@@ -199,7 +217,6 @@ when available. After changing C sources, run `scripts/syncpy.sh` and
     .                                  # replace * with actual version if > 1 .tar.gz file
     cd r-package                       # enter the package folder
     R                                  # start R
-    > install.packages("testthat")     # first time only
     > testthat::test_local()           # run quick testthat tests
 
     cd <project-root>
